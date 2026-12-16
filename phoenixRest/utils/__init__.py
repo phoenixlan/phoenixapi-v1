@@ -54,3 +54,10 @@ def randomCode(length: int):
 		code += string.ascii_letters[secrets.randbelow(len(string.ascii_letters))]
 
 	return code
+
+def emailChallengeCode(length: int):
+	code = ""
+	for i in range(0,length):
+		code += string.digits[secrets.randbelow(len(string.digits))]
+
+	return code

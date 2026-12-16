@@ -36,6 +36,8 @@ from phoenixRest.models.core import (
     consent_withdrawal_code,
     password_reset_code,
     location,
+    user_personalia,
+    email_login_challenge
 )
 
 from phoenixRest.models.core.oauth import (

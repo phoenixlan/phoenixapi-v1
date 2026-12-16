@@ -90,7 +90,7 @@ def service_manager(manager: ServiceManager):
         return manager
     return inner
 
-def main(global_config, **settings):
+def main(global_config, redis=None, **settings):
     log.debug("Hello! The server is starting")
 
     config = Configurator(settings=settings, root_factory=RootResource)
@@ -110,6 +110,11 @@ def main(global_config, **settings):
 
     # Add database
     config.include('.models')
+
+    if redis is None:
+        config.include('pyramid_redis')
+    else:
+        config.add_request_method(lambda request: redis, name='redis', reify=True)
 
     # Add the user property to the request object
     config.add_request_method(user, reify=True)

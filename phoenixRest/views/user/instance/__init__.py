@@ -6,7 +6,8 @@ from pyramid.httpexceptions import (
 )
 from pyramid.authorization import Authenticated, Everyone, Deny, Allow
 
-from phoenixRest.models.core.user import Gender, User
+from phoenixRest.models.core.user import User
+from phoenixRest.models.core.user_personalia import Gender, UserPersonalia, calculate_age
 from phoenixRest.models.core.membership_personalia import MembershipPersonalia
 from phoenixRest.models.core.friendship import Friendship
 from phoenixRest.models.core.event import Event
@@ -28,6 +29,7 @@ from phoenixRest.mappers.user import map_user_with_secret_fields, map_user_publi
 from phoenixRest.mappers.ticket import map_ticket_simple
 
 from phoenixRest.utils import validate, validateUuidAndQuery
+from phoenixRest.utils.ratelimit import RATE_LIMITED_MESSAGE, rate_limit
 from phoenixRest.resource import resource
 
 from phoenixRest.features.discord import DISCORD_OAUTH_REDIRECT_URI, DISCORD_CLIENT_ID, DISCORD_ENABLED, DISCORD_SCOPES
@@ -77,6 +79,8 @@ class UserInstanceResource(object):
             # Admins can get_upsert personalia
             (Allow, ADMIN(), 'get_membership_personalia'),
             (Allow, ADMIN(), 'upsert_membership_personalia'),
+            (Allow, ADMIN(), 'get_personalia'),
+            (Allow, ADMIN(), 'upsert_personalia'),
 
             # Applications?
             (Allow, ADMIN(), 'get_applications'),
@@ -125,6 +129,8 @@ class UserInstanceResource(object):
                 # Users can get and set their own personalia
                 (Allow, "%s" % self.userInstance.uuid, 'get_membership_personalia'),
                 (Allow, "%s" % self.userInstance.uuid, 'upsert_membership_personalia'),
+                (Allow, "%s" % self.userInstance.uuid, 'get_personalia'),
+                (Allow, "%s" % self.userInstance.uuid, 'upsert_personalia'),
             ]
         return acl
 
@@ -622,3 +628,98 @@ def upsert_membership_personalia(context, request):
     # Flush so the timestamps are updated
     request.db.flush()
     return context.userInstance.membership_personalia
+
+
+@view_config(context=UserInstanceResource, name='personalia', request_method='GET', renderer='json', permission='get_personalia')
+def get_personalia(context, request):
+    if context.userInstance.user_personalia is None:
+        request.response.status = 404
+        return {'error': "No personalia"}
+
+    return context.userInstance.user_personalia
+
+
+@view_config(context=UserInstanceResource, name='personalia', request_method='PUT', renderer='json', permission='upsert_personalia')
+@view_config(context=UserInstanceResource, name='upsert_personalia', request_method="PUT", renderer='json', permission="upsert_personalia")
+@validate(json_body={'firstname': str, 'surname': str, 'gender': str, "dateOfBirth": str, 'phone': str, 'guardianPhone': str})
+def upsert_personalia(context, request):
+    """Create or update participation details for an existing user."""
+    if rate_limit(request, 'user_personalia', expiry=60):
+        request.response.status = 429
+        return {'error': RATE_LIMITED_MESSAGE}
+
+    firstname = request.json_body['firstname'].strip()
+    surname = request.json_body['surname'].strip()
+    phone = request.json_body['phone'].strip()
+    guardian_phone = request.json_body['guardianPhone'].strip() or None
+
+    if len(firstname) < 1 or len(surname) < 1:
+        request.response.status = 400
+        return {
+            "error": "A name is required"
+        }
+
+    if not phone:
+        request.response.status = 400
+        return {'error': "A phone number is required"}
+
+    if request.json_body["dateOfBirth"] == "":
+        request.response.status = 400
+        return {
+            "error": "Enter a valid birthdate"
+        }
+    try:
+        birthdate = date.fromisoformat(request.json_body["dateOfBirth"])
+    except ValueError:
+        request.response.status = 400
+        return {
+            "error": "Invalid birthdate format"
+        }
+
+    if birthdate > date.today():
+        request.response.status = 400
+        return {
+            "error": "Invalid birthday - you cannot be born in the future!"
+        }
+
+    if request.json_body["gender"] == "male":
+        gender = Gender.male
+    elif request.json_body["gender"] == "female":
+        gender = Gender.female
+    else:
+        request.response.status = 400
+        return {
+            "error": "Invalid gender"
+        }
+
+    if guardian_phone is None and calculate_age(birthdate) < 18:
+        request.response.status = 400
+        return {
+            "error": "You need to provide a guardian phone number"
+        }
+
+    existing_phone = request.db.query(UserPersonalia).filter(and_(
+        UserPersonalia.phone == phone,
+        UserPersonalia.user_uuid != context.userInstance.uuid
+    )).first()
+    if existing_phone is not None:
+        request.response.status = 400
+        return {'error': "A user by this phone number already exists"}
+
+    personalia = context.userInstance.user_personalia
+    if personalia is None:
+        personalia = UserPersonalia(
+            context.userInstance, firstname, surname, birthdate, gender, phone
+        )
+        request.db.add(personalia)
+        context.userInstance.user_personalia = personalia
+    else:
+        personalia.firstname = firstname
+        personalia.lastname = surname
+        personalia.birthdate = birthdate
+        personalia.gender = gender
+        personalia.phone = phone
+    personalia.guardian_phone = guardian_phone
+
+    request.db.flush()
+    return personalia

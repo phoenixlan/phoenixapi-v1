@@ -18,6 +18,7 @@ dependencies = [
     'pyramid==2.0.2',
     'pyramid_chameleon==0.3',
     'pyramid_tm==2.6',
+    'pyramid_redis==0.1.4',
     'pyramid_jinja2==2.10.1',
     'pyramid-jwt==1.6.1',
     'sqlalchemy==2.0.42',

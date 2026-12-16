@@ -58,12 +58,14 @@ def view_card_order(context, request):
 def generate_crew_card_from_order(context, request):
     if context.cardOrderInstance.state == OrderStates.CANCELLED.value:
         raise HTTPBadRequest("This order is cancelled, cannot generate")
-        
+
+    badge = generate_badge(request, context.cardOrderInstance.subject_user, context.cardOrderInstance.event)
+
     context.cardOrderInstance.state = OrderStates.IN_PROGRESS.value
     context.cardOrderInstance.last_updated = datetime.now()
     context.cardOrderInstance.updated_by_user = request.user
     
-    return generate_badge(request, context.cardOrderInstance.subject_user, context.cardOrderInstance.event)
+    return badge
 
 # Marks the order as finished
 @view_config(name="finish", context=CardOrderInstanceResource, request_method="PATCH", renderer="json", permission="finish")

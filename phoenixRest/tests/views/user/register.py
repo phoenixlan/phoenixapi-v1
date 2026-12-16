@@ -1,7 +1,10 @@
 from phoenixRest.models.core.user import User
 from phoenixRest.models.core.activation_code import ActivationCode
 
-from datetime import date
+from phoenixRest.models.core.email_login_challenge import EmailLoginChallenge
+
+import re
+from uuid import UUID
 
 def test_activate_user_by_code(testapp, db, admin_user):
     """Tests that users can self-service activate themselves by e-mail link"""
@@ -23,157 +26,108 @@ def test_activate_user_by_code(testapp, db, admin_user):
     resp = testapp.get(f'/user/activate?code={user.activation_code.code}', headers=dict({
     }), status=200)
 
-def test_smoketest_registration(testapp):
-    # ensure you can register
-    user_register_obj = dict({
-        "firstname": "Jeff",
-        "surname": "Jefferson",
-        "password": "test123",
-        "passwordRepeat": "test123",
-        "email": "testfoo@example.com",
-        "emailRepeat": "testfoo@example.com",
-        "gender": "male",
-        "dateOfBirth": "1998-03-27",
-        "phone": "90000000", # Fake
-        "guardianPhone": "", # Over 18, so this should be allowed
-        "event_notice_consent": True,
-        "clientId": "phoenix-crew-test"
-    })
-    user_registration_result = testapp.post_json('/user/register', user_register_obj, status=200).json_body
-    assert user_registration_result['message'] == "An e-mail has been sent"
+def request_email_challenge(testapp, db, sent_emails, email, headers=None):
+    result = testapp.post_json('/user/email_challenge', {
+        'email': email,
+    }, headers=headers, status=200).json_body
 
-def test_registration_uppercase_email(testapp, db):
-    # ensure you can register
-    user_register_obj = dict({
-        "firstname": "Jeff",
-        "surname": "Jefferson",
-        "password": "test123",
-        "passwordRepeat": "test123",
-        "email": "TESTFOO@example.com",
-        "emailRepeat": "TESTFOO@example.com",
-        "gender": "male",
-        "dateOfBirth": "1998-03-27",
-        "phone": "90000000", # Fake
-        "guardianPhone": "", # Over 18, so this should be allowed
-        "event_notice_consent": True,
-        "clientId": "phoenix-crew-test"
-    })
-    user_registration_result = testapp.post_json('/user/register', user_register_obj, status=200).json_body
-    assert user_registration_result['message'] == "An e-mail has been sent"
+    challenge_uuid = UUID(result['uuid'])
+    challenge = db.query(EmailLoginChallenge).filter_by(uuid=challenge_uuid).one()
+    assert challenge.email == email
+    assert 'code' not in result
+    assert len(sent_emails) == 1
+    assert sent_emails[0]['to'] == email
+    match = re.search(r'<h1>([0-9]{7})</h1>', sent_emails[0]['body'])
+    assert match is not None
+    code = match.group(1)
+    assert code == challenge.code
+    return challenge_uuid, code
 
-    user = db.query(User).filter(User.email == "testfoo@example.com").first()
-    assert user.email == "testfoo@example.com"
 
-def test_register_validation(testapp, admin_user):
-    # Ensure we validate the registration form
-    user_register_obj = dict({
-        "firstname": "Jeff",
-        "surname": "Jefferson",
-        "password": "test123",
-        "passwordRepeat": "test123",
-        "email": "testfoo@example.com",
-        "emailRepeat": "testfoo@example.com",
-        "gender": "male",
-        "dateOfBirth": "1998-03-27",
-        "phone": "90000000", # Fake
-        "guardianPhone": "", # Fake
-        "event_notice_consent": True,
-    })
-    for key in user_register_obj.keys():
-        new_obj = user_register_obj.copy()
-        del new_obj[key]
+def test_email_challenge_approved_origin(app, testapp, db, sent_emails, monkeypatch):
+    monkeypatch.setitem(app.registry.settings, 'email_challenge_valid_origins',
+                        'https://crew.example.com,https://tickets.example.com')
 
-        missing_key = testapp.post_json('/user/register', new_obj, status=400)
-        assert key in missing_key.text
-    
-    # Does it validate that email and password must match?
-    not_repeat_pw = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "passwordRepeat": "foobar"
-    }), status=400).json_body
-    assert not_repeat_pw["error"] == "Password and repeat password does not match"
+    request_email_challenge(
+        testapp, db, sent_emails, 'approved-origin@example.com',
+        headers={'Origin': 'https://tickets.example.com'}
+    )
 
-    # Email?
-    not_repeat_email = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "emailRepeat": "foobar"
-    }), status=400).json_body
-    assert not_repeat_email["error"] == "Email and repeat email does not match"
 
-    # Does it validate the password?
-    short_pw = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "password": "123",
-        "passwordRepeat": "123"
-    }), status=400).json_body
-    assert short_pw["error"] == "Password is too short. Use at least 6 characters"
+def test_email_challenge_denied_origin(app, testapp, db, sent_emails, monkeypatch):
+    monkeypatch.setitem(app.registry.settings, 'email_challenge_valid_origins',
+                        'https://crew.example.com,https://tickets.example.com')
+    email = 'denied-origin@example.com'
 
-    # What if the user already exists?
-    existing_user = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "phone": admin_user.phone
-    }), status=400).json_body
-    assert existing_user["error"] == "A user by this phone number or e-mail already exists"
+    result = testapp.post_json('/user/email_challenge', {
+        'email': email,
+    }, headers={'Origin': 'https://unapproved.example.com'}, status=400)
 
-    # Do we validate emails?
-    email_regex = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "email": "foobar",
-        "emailRepeat": "foobar"
-    }), status=400).json_body
-    assert email_regex["error"] == "You must enter a valid e-mail address"
+    assert result.json_body == {'error': 'Illegal origin for e-mail challenge'}
+    assert db.query(EmailLoginChallenge).filter_by(email=email).count() == 0
+    assert sent_emails == []
 
-    # Empty name?
-    empty_name = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "firstname": ""
-    }), status=400).json_body
-    assert empty_name["error"] == "A name is required"
-    empty_name = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "surname": ""
-    }), status=400).json_body
-    assert empty_name["error"] == "A name is required"
 
-    # Invalid birthdate?
-    invalid_birthdate = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "dateOfBirth": "foobar"
-    }), status=400).json_body
-    assert invalid_birthdate["error"] == "Invalid birthdate format"
-    invalid_birthdate = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "dateOfBirth": ""
-    }), status=400).json_body
-    assert invalid_birthdate["error"] == "Enter a valid birthdate"
+def test_email_challenge_new_user(testapp, db, sent_emails):
+    email = 'new-email-login@example.com'
+    assert db.query(User).filter_by(email=email).first() is None
+    challenge_uuid, code = request_email_challenge(testapp, db, sent_emails, email)
+    assert db.query(User).filter_by(email=email).first() is None
+    url = f'/email_challenge/{challenge_uuid}/respond'
 
-    # Future birthdate?
-    this_year = date.today().year
+    result = testapp.post_json(url, {
+        'code': code,
+        'accepted_tos': False,
+    }, status=400).json_body
+    assert result['tos_required'] is True
+    assert 'code' not in result
+    assert db.query(User).filter_by(email=email).first() is None
+    assert db.query(EmailLoginChallenge).filter_by(uuid=challenge_uuid).count() == 1
 
-    future_birthdate = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "dateOfBirth": f"{this_year+1}-03-27"
-    }), status=400).json_body
-    assert future_birthdate["error"] == "Invalid birthday - you cannot be born in the future!"
+    result = testapp.post_json(url, {
+        'code': code,
+        'accepted_tos': True,
+    }, status=200).json_body
+    user = db.query(User).filter_by(email=email).one()
+    assert user.password is None
+    assert db.query(EmailLoginChallenge).filter_by(uuid=challenge_uuid).first() is None
 
-    # Gender?
-    not_repeat_email = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "gender": "computer"
-    }), status=400).json_body
-    assert not_repeat_email["error"] == "Invalid gender"
+    tokens = testapp.post('/oauth/token', {
+        'grant_type': 'authorization_code',
+        'code': result['code'],
+    }, status=200).json_body
+    assert tokens['access_token']
+    assert tokens['refresh_token']
+    current_user = testapp.get_user(tokens['access_token'])
+    assert current_user['uuid'] == str(user.uuid)
+    assert current_user['email'] == email
 
-    # Guardian phone - if the user is under 18 they need their parents number
-    guardian_underage = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "guardianPhone": "",
-        "dateOfBirth": f"{this_year-10}-03-27"
-    }), status=400).json_body
-    assert guardian_underage["error"] == "You need to provide a guardian phone number"
+    testapp.post_json(url, {
+        'code': code,
+        'accepted_tos': True,
+    }, status=404)
 
-    # Oauth client ID - a valid one needs to be provided so we can redirect.
-    oauth_id = testapp.post_json('/user/register', dict({
-        **user_register_obj,
-        "clientId": "foo-bar-baz"
-    }), status=400).json_body
-    assert oauth_id["error"] == "Invalid OAuth client ID"
+
+def test_email_challenge_returning_user(testapp, db, sent_emails, adam_user):
+    user_count = db.query(User).count()
+    challenge_uuid, code = request_email_challenge(
+        testapp, db, sent_emails, adam_user.email
+    )
+
+    result = testapp.post_json(f'/email_challenge/{challenge_uuid}/respond', {
+        'code': code,
+        'accepted_tos': False,
+    }, status=200).json_body
+    assert 'tos_required' not in result
+    assert db.query(User).count() == user_count
+    assert db.query(EmailLoginChallenge).filter_by(uuid=challenge_uuid).first() is None
+
+    tokens = testapp.post('/oauth/token', {
+        'grant_type': 'authorization_code',
+        'code': result['code'],
+    }, status=200).json_body
+    assert tokens['access_token']
+    assert tokens['refresh_token']
+    current_user = testapp.get_user(tokens['access_token'])
+    assert current_user['uuid'] == str(adam_user.uuid)
+    assert current_user['email'] == adam_user.email

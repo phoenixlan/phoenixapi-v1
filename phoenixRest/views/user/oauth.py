@@ -14,6 +14,7 @@ from phoenixRest.models.core.oauth.oauthCode import OauthCode
 from phoenixRest.models.core.oauth.refreshToken import OauthRefreshToken
 
 from phoenixRest.utils import validate
+from phoenixRest.utils.ratelimit import RATE_LIMITED_MESSAGE, rate_limit
 
 from datetime import datetime
 
@@ -86,6 +87,10 @@ def generate_token(user: User, request):
 
 @view_config(route_name='login', request_method='POST', renderer='json', permission='auth')
 def login(request):
+    if rate_limit(request, 'login', expiry=60):
+        request.response.status = 429
+        return {'error': RATE_LIMITED_MESSAGE}
+
     login = request.json_body['login']
     password = request.json_body['password']
     user = request.db.query(User).filter(User.email == login.lower()).first()
@@ -160,6 +165,10 @@ def token(request):
             'token_type': "Bearer" 
         }
     elif request.POST['grant_type'] == 'refresh_token':
+        if rate_limit(request, 'oauth_refresh', expiry=60):
+            request.response.status = 429
+            return {'error': RATE_LIMITED_MESSAGE}
+
         if 'refresh_token' not in request.POST:
             request.response.status = 400
             return {
@@ -167,7 +176,6 @@ def token(request):
             }
         refreshToken = request.db.query(OauthRefreshToken).filter(OauthRefreshToken.token == request.POST['refresh_token']).first()
         if refreshToken is None:
-            # TODO rate limit
             request.response.status = 403
             return {
                 "error": "Invalid token"

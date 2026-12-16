@@ -3,7 +3,8 @@ from pyramid.view import view_config, view_defaults
 from pyramid.httpexceptions import (
     HTTPForbidden,
     HTTPNotFound,
-    HTTPBadRequest
+    HTTPBadRequest,
+    HTTPTooManyRequests
 )
 from pyramid.authorization import Authenticated, Everyone, Deny, Allow
 
@@ -13,6 +14,7 @@ from phoenixRest.models.core.oauth.refreshToken import OauthRefreshToken
 
 
 from phoenixRest.utils import validate
+from phoenixRest.utils.ratelimit import RATE_LIMITED_MESSAGE, rate_limit
 
 from datetime import datetime, timedelta
 
@@ -27,6 +29,9 @@ class PasswordResetCodeInstanceResource(object):
 
     def __init__(self, request, code):
         self.request = request
+        if rate_limit(request, 'password_reset_code', expiry=60):
+            raise HTTPTooManyRequests(json_body={'error': RATE_LIMITED_MESSAGE})
+
         log.info(code)
         self.resetCodeInstance = request.db.query(PasswordResetCode).filter(PasswordResetCode.code == code).first()
 

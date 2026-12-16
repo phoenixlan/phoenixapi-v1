@@ -26,7 +26,7 @@ def test_search_users_case_insensitivity(
 
     users = testapp.get(
         '/user/search',
-        params={'query': jeff_user.firstname.lower()},
+        params={'query': jeff_user.user_personalia.firstname.lower()},
         headers={'Authorization': "Bearer " + token},
         status=200
     ).json_body
@@ -35,7 +35,7 @@ def test_search_users_case_insensitivity(
 
     users = testapp.get(
         '/user/search',
-        params={'query': jeff_user.firstname.upper()},
+        params={'query': jeff_user.user_personalia.firstname.upper()},
         headers={'Authorization': "Bearer " + token},
         status=200
     ).json_body
@@ -44,7 +44,7 @@ def test_search_users_case_insensitivity(
 
     users = testapp.get(
         '/user/search',
-        params={'query': jeff_user.lastname.lower()},
+        params={'query': jeff_user.user_personalia.lastname.lower()},
         headers={'Authorization': "Bearer " + token},
         status=200
     ).json_body
@@ -53,7 +53,7 @@ def test_search_users_case_insensitivity(
 
     users = testapp.get(
         '/user/search',
-        params={'query': jeff_user.lastname.upper()},
+        params={'query': jeff_user.user_personalia.lastname.upper()},
         headers={'Authorization': "Bearer " + token},
         status=200
     ).json_body
@@ -150,19 +150,12 @@ def test_modify_user(testapp, admin_user, jeff_user, adam_user):
     # Get a secondary user to test against
     seconadry_testuser = testapp.get_user(secondary_testuser_token)
     seconadry_testuser_email = seconadry_testuser['email']
-    seconadry_testuser_phone = seconadry_testuser['phone']
 
     ### Test to modify user information (Functionality and security test)
     # Attempt to modify a user as an admin (Expects 200)
     privileged_modify = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
         'uuid': primary_testuser_uuid,
-        'firstname': "Adam Modified",
-        'lastname': "Adamson Modified",
         'email': "adam.modified@example.com",
-        'phone': "99999991",
-        'guardian_phone': "99999992",
-        'birthdate': "2001-11-19",
-        'gender': "female"
     }), headers=dict({
         "Authorization": "Bearer " + privileged_token
     }), status=200)
@@ -170,57 +163,16 @@ def test_modify_user(testapp, admin_user, jeff_user, adam_user):
     # Attempt to modify a user as a regular user (Expects 403)
     unprivileged_modify = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
         'uuid': primary_testuser_uuid,
-        'firstname': "Adam Modified",
-        'lastname': "Adamson Modified",
         'email': "adam.modified@example.com",
-        'phone': "99999991",
-        'guardian_phone': "99999992",
-        'birthdate': "2001-11-19",
-        'gender': "female"
     }), headers=dict({
         "Authorization": "Bearer " + unprivileged_token
     }), status=403)
 
     ### Test to modify user information with invalid data (Dependency test)
     # Attempt to set empty fields
-    dependency_firstname_empty = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'firstname': "",
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
-    dependency_lastname_empty = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'lastname': "",
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
     dependency_email_empty = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
         'uuid': primary_testuser_uuid,
         'email': "",
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
-    dependency_phone_empty = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'phone': "",
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
-    dependency_birthdate_empty = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'birthdate': "",
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
-    dependency_gender_empty = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'gender': "",
     }), headers=dict({
         "Authorization": "Bearer " + privileged_token
     }), status=400)
@@ -229,36 +181,6 @@ def test_modify_user(testapp, admin_user, jeff_user, adam_user):
     dependency_email_alreadytaken = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
         'uuid': primary_testuser_uuid,
         'email': seconadry_testuser_email,
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
-    dependency_phone_alreadytaken = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'phone': seconadry_testuser_phone,
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
-    # Attempt to set invalid birthdate and gender
-    dependency_birthdate_invalid = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'birthdate': "invalid_birthdate",
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
-    dependency_gender_invalid = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'gender': "alphamale",
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400)
-
-    # Attempt to set birthdate in future
-    dependency_birthdate_infuture = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
-        'uuid': primary_testuser_uuid,
-        'birthdate': "2199-01-01",
     }), headers=dict({
         "Authorization": "Bearer " + privileged_token
     }), status=400)
@@ -302,6 +224,8 @@ def test_activate_user(testapp, admin_user, jeff_user, adam_user):
     #  * Functionality check:   [X]     Test functionality. Test that a user are able to activate a user
     #  * Security check:        [X]     Test permissions. Test that admins can modify and regular users are denied.
     #  * Dependency check:      [ ]     Test dependencies programmed in views/ (Not in use)
+
+    # Note: Right now you can only change e-mail. Because everything else is moved to user personalia
 
     # Login with test accounts with admin privileges and no rights
     privileged_token, refresh = testapp.auth_get_tokens(admin_user.email, 'sixcharacters')

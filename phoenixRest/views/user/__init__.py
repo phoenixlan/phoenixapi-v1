@@ -5,13 +5,19 @@ from pyramid.httpexceptions import (
 )
 from pyramid.authorization import Authenticated, Everyone, Deny, Allow
 
-from sqlalchemy import or_
+from sqlalchemy import or_, and_
 
-from phoenixRest.models.core.user import Gender, User, calculate_age, MIN_PASSWORD_LENGTH
+from phoenixRest.models.core.user import User, MIN_PASSWORD_LENGTH
+from phoenixRest.models.core.user_personalia import UserPersonalia
+from phoenixRest.models.core.email_login_challenge import EmailLoginChallenge, CHALLENGE_VALIDITY_MINUTES
 from phoenixRest.models.core.activation_code import ActivationCode
 from phoenixRest.models.core.password_reset_code import PasswordResetCode
 from phoenixRest.models.core.user_consent import UserConsent, ConsentType
 from phoenixRest.models.core.audit_log import AuditLog
+
+from phoenixRest.models.crew.position import Position
+from phoenixRest.models.crew.permission import Permission
+from phoenixRest.models.crew.position_mapping import PositionMapping
 
 from phoenixRest.models.utils.discord_mapping_oauth_state import DiscordMappingOauthState
 from phoenixRest.models.utils.discord_mapping import DiscordMapping
@@ -21,6 +27,7 @@ from phoenixRest.mappers.user import map_user_simple_with_secret_fields, map_use
 from phoenixRest.features.discord import discord_exchange_code, discord_get_user
 
 from phoenixRest.utils import validate
+from phoenixRest.utils.ratelimit import RATE_LIMITED_MESSAGE, rate_limit
 from phoenixRest.resource import resource
 from phoenixRest.views.user.instance import UserInstanceResource
 
@@ -53,7 +60,7 @@ class UserViews(object):
         self.request = request
 
     def __getitem__(self, key):
-        if key in ['connect_discord', 'current', 'register', 'activate', 'search', 'forgot']:
+        if key in ['connect_discord', 'current', 'email_challenge', 'activate', 'search', 'forgot']:
             raise KeyError('')
         node = UserInstanceResource(self.request, key)
         
@@ -81,9 +88,9 @@ def search_users(context, request):
             "error": "Query must be at least 4 characters"
         }
 
-    users = request.db.query(User).filter(or_(
-        User.firstname.icontains(query),
-        User.lastname.icontains(query),
+    users = request.db.query(User).join(UserPersonalia).filter(or_(
+        UserPersonalia.firstname.icontains(query),
+        UserPersonalia.lastname.icontains(query),
         User.email.icontains(query)
     )).limit(10).all()
 
@@ -97,122 +104,42 @@ def search_users(context, request):
 #https://stackoverflow.com/questions/201323/how-can-i-validate-an-email-address-using-a-regular-expression
 email_regex = re.compile("(?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*|(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21\x23-\x5b\x5d-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])*)@(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?|\[(?:(?:(2(5[0-5]|[0-4][0-9])|1[0-9][0-9]|[1-9]?[0-9]))\.){3}(?:(2(5[0-5]|[0-4][0-9])|1[0-9][0-9]|[1-9]?[0-9])|[a-z0-9-]*[a-z0-9]:(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21-\x5a\x53-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])+)\])")
 
-@view_config(context=UserViews, name='register', request_method="POST", renderer='json', permission="register")
-@validate(json_body={'firstname': str, 'surname': str, 'password': str, 'passwordRepeat': str, 'email': str, 'emailRepeat': str, 'gender': str, "dateOfBirth": str, 'phone': str, 'guardianPhone': str, 'event_notice_consent': bool})
-def register_user(context, request):
-    if request.json_body["password"] != request.json_body["passwordRepeat"]:
-        request.response.status = 400
-        return {
-            "error": "Password and repeat password does not match"
-        }
-    if request.json_body["email"] != request.json_body["emailRepeat"]:
-        request.response.status = 400
-        return {
-            "error": "Email and repeat email does not match"
-        }
-    
-    if len(request.json_body["password"]) < MIN_PASSWORD_LENGTH:
-        request.response.status = 400
-        return {
-            "error": "Password is too short. Use at least %d characters" % MIN_PASSWORD_LENGTH
-        }
+@view_config(context=UserViews, name='email_challenge', request_method="POST", renderer='json', permission="register")
+@validate(json_body={'email': str})
+def email_login(context, request):
+    """Send a login challenge per e-mail.
 
-    email = request.json_body['email'].lower()
+    Account creation etc happens after the challenge is responded to.
+    """
+    if rate_limit(request, 'email_login', expiry=60):
+        request.response.status = 429
+        return {'error': RATE_LIMITED_MESSAGE}
 
-    existingEmail = request.db.query(User).filter(User.email == email).first()
-    existingPhone = request.db.query(User).filter(User.phone == request.json_body["phone"]).first()
+    # If this is a CORS request, we care about it being a valid origin
+    if "Origin" in request.headers:
+        if request.headers["Origin"] not in request.registry.settings.get("email_challenge_valid_origins", "").split(","):
+            request.response.status = 400
+            return {'error': "Illegal origin for e-mail challenge"}
 
-    if existingEmail is not None or existingPhone is not None:
-        request.response.status = 400
-        return {
-            "error": "A user by this phone number or e-mail already exists"
-        }
-    
+    email= request.json_body['email']
     if email_regex.match(email) is None:
         request.response.status = 400
         return {
             "error": "You must enter a valid e-mail address"
         }
-    
-    firstname = request.json_body['firstname']
-    surname = request.json_body['surname']
 
-    if len(firstname) < 1 or len(surname) < 1:
-        request.response.status = 400
-        return {
-            "error": "A name is required"
-        }
-
-    if request.json_body["dateOfBirth"] == "":
-        request.response.status = 400
-        return {
-            "error": "Enter a valid birthdate"
-        }
-    try:
-        birthdate = date.fromisoformat(request.json_body["dateOfBirth"])
-    except:
-        request.response.status = 400
-        return {
-            "error": "Invalid birthdate format"
-        }
-    
-    if birthdate > date.today():
-        request.response.status = 400
-        return {
-            "error": "Invalid birthday - you cannot be born in the future!"
-        }
-
-    if request.json_body["gender"] == "male":
-        gender = Gender.male
-    elif request.json_body["gender"] == "female":
-        gender = Gender.female
-    else:
-        request.response.status = 400
-        return {
-            "error": "Invalid gender"
-        }
-
-    user = User(email, request.json_body["password"], firstname, surname, birthdate, gender, request.json_body["phone"])
-    if "guardianPhone" in request.json_body and len(request.json_body["guardianPhone"]) > 0:
-        user.guardian_phone = request.json_body["guardianPhone"]
-    elif calculate_age(birthdate) < 18:
-        request.response.status = 400
-        return {
-            "error": "You need to provide a guardian phone number"
-        }
-
-    # Create the activation code
-    client_id = request.json_body.get("clientId")
-    if client_id not in request.registry.settings["oauth.valid_client_ids"].split(","):
-        request.response.status = 400
-        log.info("Valid oauth client IDs are: %s" % request.registry.settings["oauth.valid_client_ids"])
-        return {
-            "error": "Invalid OAuth client ID"
-        }
-    user.activation_code = ActivationCode(user, client_id)
-
-    if request.json_body['event_notice_consent']:
-        consent = UserConsent(user, ConsentType.event_notification, 'register')
-        user.consents.append(consent)
-
-    request.db.add(user)
+    email_challenge= EmailLoginChallenge(email)
+    request.db.add(email_challenge)
     request.db.flush()
 
-    log.info("Registered new user %s %s (%s)" % (firstname, surname, email))
-
-    # Now send activation e-mail
-    request.service_manager.get_service('email').send_mail(request.json_body["email"], "Registrert konto", "registration.jinja2", {
+    request.service_manager.get_service('email').send_mail(email, "E-post innlogging", "email-login.jinja2", {
         "mail": request.registry.settings["api.contact"],
-        "activationUrl": "%s/user/activate?code=%s" % (request.registry.settings["api.root"], user.activation_code.code),
+        "code": email_challenge.code,
+        "validity": CHALLENGE_VALIDITY_MINUTES,
         "name": request.registry.settings["api.name"]
     })
 
-    log.info("Registered new user with UUID %s" % user.uuid)
-
-    return {
-        'message': "An e-mail has been sent"
-    }
-
+    return email_challenge
 
 @view_config(context=UserViews, name='activate', request_method='GET', renderer='templates/activation.jinja2', permission='activate_user_by_code')
 @validate(get={"code": str})
@@ -299,6 +226,10 @@ def connect_discord(context, request):
 @view_config(context=UserViews, name='forgot', request_method="POST", renderer='json', permission="register")
 @validate(json_body={'login': str, 'client_id': str})
 def forgot_password(context, request):
+    if rate_limit(request, 'forgot_password', expiry=60):
+        request.response.status = 429
+        return {'error': RATE_LIMITED_MESSAGE}
+
     forgot_key = request.json_body['login'].strip()
     log.info("Processing forgot password request for %s, or \"%s\"" % (forgot_key, forgot_key.lower()))
 
