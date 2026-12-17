@@ -369,6 +369,19 @@ def previous_event(db, event_brand):
     return e
 
 @pytest.fixture
+def ancient_event(db, event_brand):
+    """Creates an event that happened long enough ago to be outside every cleanup period"""
+
+    event_start = datetime.now() - timedelta(days=365*5 + 3)
+    event_end = datetime.now() - timedelta(days=365*5)
+    event_booking = datetime.now() - timedelta(days=365*5 + 30)
+
+    e = Event("Ancient event", event_start, event_end, event_booking, 3600, 1800, {}, None, None, None, None, None, event_brand)
+    db.add(e)
+    db.flush()
+    return e
+
+@pytest.fixture
 def other_upcoming_event(db, other_event_brand):
     event_start = datetime.now() + timedelta(days=62)
     event_end = datetime.now() + timedelta(days=65)

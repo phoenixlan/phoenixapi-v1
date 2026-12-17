@@ -45,6 +45,7 @@ main = "phoenixRest:main"
 
 [project.scripts]
 mailWorker = "phoenixRest.scripts.worker:main"
+cleanup = "phoenixRest.scripts.cleanup:main"
 
 [project.optional-dependencies]
 
