@@ -16,10 +16,29 @@ def test_search_users_returns_matching_user(
 
     assert [user['uuid'] for user in users] == [str(jeff_user.uuid)]
     assert users[0]['email'] == jeff_user.email
-    assert users[0]['personalia'] == {
-        'firstname': jeff_user.user_personalia.firstname,
-        'lastname': jeff_user.user_personalia.lastname,
-    }
+    personalia = users[0]['personalia']
+    assert personalia['firstname'] == jeff_user.user_personalia.firstname
+    assert personalia['lastname'] == jeff_user.user_personalia.lastname
+    assert personalia['birthdate'] == jeff_user.user_personalia.birthdate.isoformat()
+    assert personalia['gender'] == jeff_user.user_personalia.gender.name
+    assert personalia['phone'] == jeff_user.user_personalia.phone
+
+def test_search_users_finds_user_without_personalia(
+        testapp, admin_user, user_without_personalia):
+    token, refresh = testapp.auth_get_tokens(
+        admin_user.email, 'sixcharacters'
+    )
+
+    users = testapp.get(
+        '/user/search',
+        params={'query': user_without_personalia.email},
+        headers={'Authorization': "Bearer " + token},
+        status=200
+    ).json_body
+
+    assert len(users) == 1
+    assert users[0]['uuid'] == str(user_without_personalia.uuid)
+    assert users[0]['personalia'] is None
 
 def test_search_users_case_insensitivity(
         testapp, admin_user, jeff_user):

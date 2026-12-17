@@ -33,6 +33,8 @@ from pyramid.config import Configurator
 from pyramid.events import NewRequest, NewResponse, subscriber
 from pyramid.authorization import ACLAuthorizationPolicy
 
+from sqlalchemy.orm import joinedload
+
 from phoenixRest.models.core.user import User
 
 from phoenixRest.resource import RootResource
@@ -71,7 +73,7 @@ def add_role_principals(userid, request):
 def user(request):
     uuid = request.authenticated_userid
 
-    user = request.db.query(User).filter(User.uuid == uuid).first()
+    user = request.db.query(User).options(joinedload(User.user_personalia)).filter(User.uuid == uuid).first()
     if user is None:
         raise HTTPForbidden()
     return user

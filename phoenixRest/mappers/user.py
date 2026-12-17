@@ -5,7 +5,7 @@ from .user_personalia import map_personalia_name
 def map_user_with_secret_fields(user, request):
     return {
         'uuid': str(user.uuid),
-        'personalia': map_personalia_name(user.user_personalia),
+        'personalia': user.user_personalia,
         'email': user.email,
 
         'tos_level': user.tos_level,
@@ -43,7 +43,7 @@ def map_user_public_with_positions(user, request):
 def map_user_simple_with_secret_fields(user, request):
     return {
         'uuid': user.uuid,
-        'personalia': map_personalia_name(user.user_personalia),
+        'personalia': user.user_personalia,
         'email': user.email,
         'created': int(user.created.timestamp()),
 

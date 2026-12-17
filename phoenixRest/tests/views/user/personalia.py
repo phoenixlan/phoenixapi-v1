@@ -123,7 +123,11 @@ def test_update_user_personalia(testapp, db, user_personalia):
         current = testapp.get(url, headers={
             'Authorization': 'Bearer ' + token,
         }, status=200).json_body
-        assert current['personalia'] == {'firstname': 'Robin', 'lastname': 'Updated'}
+        assert current['personalia']['firstname'] == 'Robin'
+        assert current['personalia']['lastname'] == 'Updated'
+        assert current['personalia']['birthdate'] == '2000-04-15'
+        assert current['personalia']['gender'] == 'female'
+        assert current['personalia']['phone'] == phone
 
 
 def test_get_user_personalia(testapp, user_personalia):

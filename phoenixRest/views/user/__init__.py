@@ -6,6 +6,7 @@ from pyramid.httpexceptions import (
 from pyramid.authorization import Authenticated, Everyone, Deny, Allow
 
 from sqlalchemy import or_, and_
+from sqlalchemy.orm import contains_eager
 
 from phoenixRest.models.core.user import User, MIN_PASSWORD_LENGTH
 from phoenixRest.models.core.user_personalia import UserPersonalia
@@ -87,7 +88,9 @@ def search_users(context, request):
             "error": "Query must be at least 4 characters"
         }
 
-    users = request.db.query(User).join(UserPersonalia).filter(or_(
+    users = request.db.query(User).outerjoin(User.user_personalia) \
+        .options(contains_eager(User.user_personalia)) \
+        .filter(or_(
         UserPersonalia.firstname.icontains(query),
         UserPersonalia.lastname.icontains(query),
         User.email.icontains(query)

@@ -39,6 +39,7 @@ from phoenixRest.roles import ADMIN
 import re
 
 from sqlalchemy import and_, or_, extract
+from sqlalchemy.orm import joinedload
 
 from datetime import datetime, date
 
@@ -131,7 +132,7 @@ class UserInstanceResource(object):
     def __init__(self, request, uuid):
         self.request = request
         log.info("uuid: %s" % uuid)
-        self.userInstance = validateUuidAndQuery(request, User, User.uuid, uuid)
+        self.userInstance = validateUuidAndQuery(request, User, User.uuid, uuid, joinedload(User.user_personalia))
 
         if self.userInstance is None:
             raise HTTPNotFound("User not found")
