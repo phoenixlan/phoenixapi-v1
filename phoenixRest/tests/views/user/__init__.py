@@ -216,37 +216,3 @@ def test_forgot_password_trims_whitespace(testapp, admin_user):
         'login': ' %s ' % admin_user.email.upper(),
         'client_id': 'phoenix-crew-test'
     }), status=200)
-    
-def test_activate_user(testapp, admin_user, jeff_user, adam_user):
-
-    # Test coverage:
-    #    Title                  Active  Description
-    #  * Functionality check:   [X]     Test functionality. Test that a user are able to activate a user
-    #  * Security check:        [X]     Test permissions. Test that admins can modify and regular users are denied.
-    #  * Dependency check:      [ ]     Test dependencies programmed in views/ (Not in use)
-
-    # Note: Right now you can only change e-mail. Because everything else is moved to user personalia
-
-    # Login with test accounts with admin privileges and no rights
-    privileged_token, refresh = testapp.auth_get_tokens(admin_user.email, 'sixcharacters')
-    unprivileged_token, refresh = testapp.auth_get_tokens(jeff_user.email, 'sixcharacters')
-    primary_testuser_token, refresh = testapp.auth_get_tokens(adam_user.email, 'sixcharacters')
-
-    # Get a user to test against
-    testuser = testapp.get_user(primary_testuser_token)
-    primary_testuser_uuid = testuser['uuid']
-
-    ### Test to activate a deactivated user (Functionality and security test)
-    # Attempt to activate a user as an admin (Expects 200)
-    privileged_activation = testapp.patch_json('/user/' + primary_testuser_uuid + '/activation', dict({
-        'uuid': primary_testuser_uuid,
-    }), headers=dict({
-        "Authorization": "Bearer " + privileged_token
-    }), status=400) # Should be 200, and a code which "deactivates" the account
-
-    # Attempt to activate a user as a regular user (Expects 403)
-    unprivileged_activation = testapp.patch_json('/user/' + primary_testuser_uuid + '/activation', dict({
-        'uuid': primary_testuser_uuid,
-    }), headers=dict({
-        "Authorization": "Bearer " + unprivileged_token
-    }), status=403)

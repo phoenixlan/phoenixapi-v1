@@ -91,12 +91,6 @@ class UserInstanceResource(object):
             # Who can remove a Discord mapping?
             (Allow, ADMIN(), 'delete_discord_mapping'),
 
-            # Who can activate users on others behalf
-            (Allow, ADMIN(), 'activate_user'),
-            
-            # Who can view if an user is activated and activate their user?
-            (Allow, ADMIN(), 'get_activation_state'),
-
         ]
         if self.request.user is not None:
             acl = acl + [
@@ -373,25 +367,6 @@ def get_store_session(context, request):
     if session is not None:
         return session
     raise HTTPNotFound("User does not have an active store session")
-
-@view_config(context=UserInstanceResource, name='activation', request_method='GET', renderer='json', permission='get_activation_state')
-def get_activation_state(context, request):
-    return {
-        "activated" :context.userInstance.activation_code is None
-    }
-
-@view_config(context=UserInstanceResource, name='activation', request_method='PATCH', renderer='json', permission='activate_user')
-def activate_user(context, request):
-    if context.userInstance.activation_code is None:
-        request.response.status = 400
-        return {
-            "error": "User is already activated"
-        }
-    
-    request.db.delete(context.userInstance.activation_code)
-    return {
-        'info': 'User activated successfully!'
-    }
 
 @view_config(context=UserInstanceResource, name='avatar', request_method='POST', renderer='json', permission='avatar_upload')
 @validate(post={'x': str, 'y': str, 'w': str, 'h': str})

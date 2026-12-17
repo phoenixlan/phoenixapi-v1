@@ -66,8 +66,6 @@ class User(Base):
     purchased_tickets = relationship("Ticket", back_populates="buyer", foreign_keys="[Ticket.buyer_uuid]")
     seatable_tickets = relationship("Ticket", back_populates="seater", foreign_keys="[Ticket.seater_uuid]")
 
-    activation_code = relationship("ActivationCode", uselist=False, back_populates="user")
-
     discord_mapping = relationship("DiscordMapping", uselist=False, back_populates="user")
 
     consents = relationship("UserConsent", back_populates="user")

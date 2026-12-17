@@ -1,30 +1,9 @@
 from phoenixRest.models.core.user import User
-from phoenixRest.models.core.activation_code import ActivationCode
 
 from phoenixRest.models.core.email_login_challenge import EmailLoginChallenge
 
 import re
 from uuid import UUID
-
-def test_activate_user_by_code(testapp, db, admin_user):
-    """Tests that users can self-service activate themselves by e-mail link"""
-    # Test that the site handles an invalid request
-    fetchedUser = testapp.get('/user/activate', headers=dict({
-    }), status=400)
-
-    # Test that the site handles a code that doesn't exist
-    fetchedUser = testapp.get('/user/activate?code=foobar', headers=dict({
-    }), status=404)
-
-    # Give an user a registration code
-    user = admin_user
-    assert user is not None
-    # The client ID must exist in paste_pytest.ini
-    user.activation_code = ActivationCode(user, "phoenix-crew-test")
-    db.add(user.activation_code)
-    
-    resp = testapp.get(f'/user/activate?code={user.activation_code.code}', headers=dict({
-    }), status=200)
 
 def request_email_challenge(testapp, db, sent_emails, email, headers=None):
     result = testapp.post_json('/user/email_challenge', {

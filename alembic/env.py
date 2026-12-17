@@ -32,7 +32,6 @@ from phoenixRest.models.core import (
     event_ticket_type_mapping,
     avatar,
     agenda_entry,
-    activation_code,
     consent_withdrawal_code,
     password_reset_code,
     location,

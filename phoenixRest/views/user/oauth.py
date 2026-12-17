@@ -96,11 +96,6 @@ def login(request):
     user = request.db.query(User).filter(User.email == login.lower()).first()
 
     if user is not None:
-        if user.activation_code is not None:
-            request.response.status = 403
-            return {
-                'error': "Kontoen er ikke aktivert - sjekk innboksen din"
-            }
         if user.verify_password(password):
             # Create a code that can be exchanged for an oauth token
             code = OauthCode(user)

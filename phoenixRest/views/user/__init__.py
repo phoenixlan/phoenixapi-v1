@@ -10,7 +10,6 @@ from sqlalchemy import or_, and_
 from phoenixRest.models.core.user import User, MIN_PASSWORD_LENGTH
 from phoenixRest.models.core.user_personalia import UserPersonalia
 from phoenixRest.models.core.email_login_challenge import EmailLoginChallenge, CHALLENGE_VALIDITY_MINUTES
-from phoenixRest.models.core.activation_code import ActivationCode
 from phoenixRest.models.core.password_reset_code import PasswordResetCode
 from phoenixRest.models.core.user_consent import UserConsent, ConsentType
 from phoenixRest.models.core.audit_log import AuditLog
@@ -44,12 +43,12 @@ log = logging.getLogger(__name__)
 class UserViews(object):
     __acl__ = [
         (Allow, Authenticated, 'current_get'),
-        (Allow, Everyone, 'activate_user_by_code'),
 
         (Allow, ADMIN(), 'search'),
         (Allow, ANY_BRAND_ADMIN(), 'search'),
 
-        (Allow, Everyone, 'register'),
+        (Allow, Everyone, 'email_challenge'),
+        (Allow, Everyone, 'forgot_password'),
         (Allow, Everyone, 'connect_discord'),
 
         # Authenticated pages
@@ -60,7 +59,7 @@ class UserViews(object):
         self.request = request
 
     def __getitem__(self, key):
-        if key in ['connect_discord', 'current', 'email_challenge', 'activate', 'search', 'forgot']:
+        if key in ['connect_discord', 'current', 'email_challenge', 'search', 'forgot']:
             raise KeyError('')
         node = UserInstanceResource(self.request, key)
         
@@ -104,7 +103,7 @@ def search_users(context, request):
 #https://stackoverflow.com/questions/201323/how-can-i-validate-an-email-address-using-a-regular-expression
 email_regex = re.compile("(?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*|(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21\x23-\x5b\x5d-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])*)@(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?|\[(?:(?:(2(5[0-5]|[0-4][0-9])|1[0-9][0-9]|[1-9]?[0-9]))\.){3}(?:(2(5[0-5]|[0-4][0-9])|1[0-9][0-9]|[1-9]?[0-9])|[a-z0-9-]*[a-z0-9]:(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21-\x5a\x53-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])+)\])")
 
-@view_config(context=UserViews, name='email_challenge', request_method="POST", renderer='json', permission="register")
+@view_config(context=UserViews, name='email_challenge', request_method="POST", renderer='json', permission="email_challenge")
 @validate(json_body={'email': str})
 def email_login(context, request):
     """Send a login challenge per e-mail.
@@ -140,33 +139,6 @@ def email_login(context, request):
     })
 
     return email_challenge
-
-@view_config(context=UserViews, name='activate', request_method='GET', renderer='templates/activation.jinja2', permission='activate_user_by_code')
-@validate(get={"code": str})
-def activate_account(context, request):
-    code = request.GET["code"]
-    activationCode = request.db.query(ActivationCode).filter(ActivationCode.code == code).first()
-
-    if activationCode is None:
-        log.info("Unable to find activation code %s" % code)
-        request.response.status = 404
-        return {
-            'success': False,
-            'mail': request.registry.settings["api.contact"],
-            'name': request.registry.settings["api.name"]
-        }
-    else:
-        request.db.delete(activationCode)
-        redirectUrl = None
-        if activationCode.client_id is not None:
-            redirectUrl = request.registry.settings["oauth.%s.redirect_url" % activationCode.client_id]
-        return {
-            'success': True,
-            'url': redirectUrl,
-            'mail': request.registry.settings["api.contact"],
-            'name': request.registry.settings["api.name"]
-        }
-
 
 @view_config(context=UserViews, name='connect_discord', request_method='GET', renderer='templates/connect_discord.jinja2', permission='connect_discord')
 @validate(get={"state": str, "code": str})
@@ -223,7 +195,7 @@ def connect_discord(context, request):
             'name': request.registry.settings["api.name"]
         }
 
-@view_config(context=UserViews, name='forgot', request_method="POST", renderer='json', permission="register")
+@view_config(context=UserViews, name='forgot', request_method="POST", renderer='json', permission="forgot_password")
 @validate(json_body={'login': str, 'client_id': str})
 def forgot_password(context, request):
     if rate_limit(request, 'forgot_password', expiry=60):
