@@ -3,7 +3,9 @@
 A user is inactive if they have not been crew for an event within CREW_PERIOD and
 have not owned a ticket for an event within TICKET_PERIOD. Inactive users lose their
 membership personalia. Inactive users who have never been crew also lose their user
-personalia - having held tickets in the past is not a reason to keep it."""
+personalia - having held tickets in the past is not a reason to keep it.
+
+Expired e-mail login challenges are deleted as well."""
 import argparse
 import sys
 import transaction
@@ -16,6 +18,7 @@ from sqlalchemy import select, or_
 
 from phoenixRest.models import get_tm_session
 from phoenixRest.models.core.event import Event
+from phoenixRest.models.core.email_login_challenge import EmailLoginChallenge, CHALLENGE_VALIDITY_MINUTES
 from phoenixRest.models.core.membership_personalia import MembershipPersonalia
 from phoenixRest.models.core.user_personalia import UserPersonalia
 from phoenixRest.models.crew.position_mapping import PositionMapping
@@ -93,7 +96,11 @@ def main(argv=sys.argv):
         for personalia in user_personalia:
             log.info("Stale user personalia for user %s" % personalia.user_uuid)
 
-        log.info("Found %d membership personalia and %d user personalia to delete" % (len(membership_personalia), len(user_personalia)))
+        expired_challenges = db.query(EmailLoginChallenge).filter(
+            EmailLoginChallenge.created < now - timedelta(minutes=CHALLENGE_VALIDITY_MINUTES)
+        )
+
+        log.info("Found %d membership personalia, %d user personalia and %d expired e-mail challenges to delete" % (len(membership_personalia), len(user_personalia), expired_challenges.count()))
 
         if args.dry:
             log.info("Dry run, nothing deleted")
@@ -101,4 +108,5 @@ def main(argv=sys.argv):
 
         for personalia in membership_personalia + user_personalia:
             db.delete(personalia)
-        log.info("Deleted stale personalia")
+        expired_challenges.delete()
+        log.info("Deleted stale personalia and expired e-mail challenges")
