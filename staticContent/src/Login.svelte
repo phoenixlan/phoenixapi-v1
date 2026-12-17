@@ -226,9 +226,8 @@
 						on:introend={focusStep}
 					>
 						{#if loginScreen === 'login'}
-							<h1 tabindex="-1">{metadata["name"]}</h1>
 							<div class="primaryAction">
-								<p class="lead">Skriv inn e-postadressen din, så sender vi deg en kode</p>
+								<h1 class="loginHeading" tabindex="-1">Skriv inn e-postadressen din, så sender vi deg en kode</h1>
 								<form id="emailLoginForm" on:submit|preventDefault={() => sendEmail()}>
 									<Textfield
 										type="email"
@@ -361,6 +360,12 @@
 		margin: 0 0 1.5em 0;
 		text-align: center;
 		color: #555;
+	}
+
+	.loginHeading {
+		font-size: 1.25rem;
+		line-height: 1.4;
+		margin-bottom: 1em;
 	}
 
 	.primaryAction {

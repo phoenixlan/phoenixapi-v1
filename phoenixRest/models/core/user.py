@@ -18,6 +18,7 @@ from sqlalchemy.orm import relationship
 from sqlalchemy import or_
 
 from phoenixRest.models import Base
+from phoenixRest.mappers.user_personalia import map_personalia_name
 from phoenixRest.models.core.user_personalia import Gender
 
 from datetime import datetime, date
@@ -103,6 +104,7 @@ class User(Base):
     def __json__(self, request):
         return {
             'uuid': str(self.uuid),
+            'personalia': map_personalia_name(self.user_personalia),
 
             'avatar_urls': self.get_avatar_urls(request)
         }

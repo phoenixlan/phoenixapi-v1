@@ -16,6 +16,10 @@ def test_search_users_returns_matching_user(
 
     assert [user['uuid'] for user in users] == [str(jeff_user.uuid)]
     assert users[0]['email'] == jeff_user.email
+    assert users[0]['personalia'] == {
+        'firstname': jeff_user.user_personalia.firstname,
+        'lastname': jeff_user.user_personalia.lastname,
+    }
 
 def test_search_users_case_insensitivity(
         testapp, admin_user, jeff_user):

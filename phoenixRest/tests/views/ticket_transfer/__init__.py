@@ -90,6 +90,14 @@ def test_ticket_transfer_flow(testapp, upcoming_event, ticket_types, admin_user,
 
     assert receiver_transfers[0]['uuid'] == sender_transfers[0]['uuid']
 
+    for field, user in [('from_user', admin_user), ('to_user', jeff_user)]:
+        serialized = receiver_transfers[0][field]
+        assert set(serialized) == {'uuid', 'avatar_urls', 'personalia'}
+        assert serialized['personalia'] == {
+            'firstname': user.user_personalia.firstname,
+            'lastname': user.user_personalia.lastname,
+        }
+
     assert not sender_transfers[0]['expired']
     assert not sender_transfers[0]['reverted']
 
@@ -290,6 +298,12 @@ def test_revert_resets_seater(testapp, jeff_user, adam_user, jeff_membership_tic
         "Authorization": "Bearer " + receiver_token
     }), status=200).json_body
     assert ticket['seater']['uuid'] == str(adam_user.uuid)
+    for field in ['owner', 'seater']:
+        assert set(ticket[field]) == {'uuid', 'avatar_urls', 'personalia'}
+        assert ticket[field]['personalia'] == {
+            'firstname': adam_user.user_personalia.firstname,
+            'lastname': adam_user.user_personalia.lastname,
+        }
 
     testapp.post_json('/ticket_transfer/%s/revert' % transfer['uuid'], dict({
     }), headers=dict({
@@ -301,3 +315,23 @@ def test_revert_resets_seater(testapp, jeff_user, adam_user, jeff_membership_tic
     }), status=200).json_body
     assert ticket['owner']['uuid'] == str(jeff_user.uuid)
     assert ticket['seater']['uuid'] == str(jeff_user.uuid)
+
+
+def test_transfer_to_user_without_personalia(
+        testapp, jeff_user, user_without_personalia, jeff_membership_ticket):
+    token, _ = testapp.auth_get_tokens(jeff_user.email, 'sixcharacters')
+    headers = {'Authorization': 'Bearer ' + token}
+    transfer = testapp.post_json(
+        '/ticket/%s/transfer' % jeff_membership_ticket.ticket_id,
+        {'user_email': user_without_personalia.email},
+        headers=headers, status=200,
+    ).json_body
+
+    assert transfer['to_user']['personalia'] is None
+    assert transfer['ticket']['owner']['personalia'] is None
+    history = testapp.get(
+        '/user/%s/ticket_transfers' % jeff_user.uuid,
+        params={'event_uuid': str(jeff_membership_ticket.event_uuid)},
+        headers=headers, status=200,
+    ).json_body
+    assert history[0]['to_user']['personalia'] is None

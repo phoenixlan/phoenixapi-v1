@@ -58,6 +58,8 @@ def test_create_user_personalia(testapp, db, user_without_personalia):
     url = f'/user/{user.uuid}/personalia'
     assert user.user_personalia is None
     testapp.get(url, headers=headers, status=404)
+    current = testapp.get('/user/current', headers=headers, status=200).json_body
+    assert current['personalia'] is None
 
     result = testapp.put_json(url, {
         'firstname': 'Alex',
@@ -116,6 +118,12 @@ def test_update_user_personalia(testapp, db, user_personalia):
     assert result['user_uuid'] == str(user.uuid)
     assert result['firstname'] == 'Robin'
     assert result['modified'] == personalia.modified.timestamp()
+
+    for url in ['/user/current', f'/user/{user.uuid}']:
+        current = testapp.get(url, headers={
+            'Authorization': 'Bearer ' + token,
+        }, status=200).json_body
+        assert current['personalia'] == {'firstname': 'Robin', 'lastname': 'Updated'}
 
 
 def test_get_user_personalia(testapp, user_personalia):

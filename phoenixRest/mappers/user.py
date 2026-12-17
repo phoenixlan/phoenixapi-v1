@@ -1,9 +1,11 @@
 from .ticket import map_ticket_simple
 from .position_mapping import map_position_mapping_with_position
+from .user_personalia import map_personalia_name
 
 def map_user_with_secret_fields(user, request):
     return {
         'uuid': str(user.uuid),
+        'personalia': map_personalia_name(user.user_personalia),
         'email': user.email,
 
         'tos_level': user.tos_level,
@@ -31,6 +33,7 @@ def map_user_with_secret_fields_membership_personalia(user, request):
 def map_user_public_with_positions(user, request):
     return {
         'uuid': str(user.uuid),
+        'personalia': map_personalia_name(user.user_personalia),
 
         'avatar_urls': user.get_avatar_urls(request),
         'position_mappings': [map_position_mapping_with_position(mapping) for mapping in user.position_mappings],
@@ -40,6 +43,7 @@ def map_user_public_with_positions(user, request):
 def map_user_simple_with_secret_fields(user, request):
     return {
         'uuid': user.uuid,
+        'personalia': map_personalia_name(user.user_personalia),
         'email': user.email,
         'created': int(user.created.timestamp()),
 
