@@ -1,19 +1,15 @@
 from phoenixRest.features.payment.vipps import _get_payment_str
 
 from phoenixRest.models.tickets.store_session import StoreSession
-from phoenixRest.models.tickets.ticket_type import TicketType
 from phoenixRest.models.tickets.store_session_cart_entry import StoreSessionCartEntry
 
-from phoenixRest.models.tickets.payment import Payment, PaymentState, PaymentProvider
+from phoenixRest.models.tickets.payment import Payment, PaymentProvider
 
-from phoenixRest.models.core.user import User
-
-def test_normal_payment_singular_str(db, testapp, upcoming_event):
-    user = db.query(User).filter(User.firstname == "Jeff").first()
+def test_normal_payment_singular_str(db, upcoming_event, jeff_user, vipps_vestibyle_ticket_type):
+    user = jeff_user
     store_session = StoreSession(user, 1000, upcoming_event)
 
-    # Get some ticket types
-    vestibyle = db.query(TicketType).filter(TicketType.name == "Vestibyle").first()
+    vestibyle = vipps_vestibyle_ticket_type
 
     # Create cart entry
     store_session.cart_entries.append(StoreSessionCartEntry(vestibyle, 1))
@@ -29,12 +25,11 @@ def test_normal_payment_singular_str(db, testapp, upcoming_event):
 
     assert payment_str == "1 Vestibyle-billett"
 
-def test_normal_payment_plural_str(db, testapp, upcoming_event):
-    user = db.query(User).filter(User.firstname == "Jeff").first()
+def test_normal_payment_plural_str(db, upcoming_event, jeff_user, vipps_vestibyle_ticket_type):
+    user = jeff_user
     store_session = StoreSession(user, 1000, upcoming_event)
 
-    # Get some ticket types
-    vestibyle = db.query(TicketType).filter(TicketType.name == "Vestibyle").first()
+    vestibyle = vipps_vestibyle_ticket_type
 
     # Create cart entry
     store_session.cart_entries.append(StoreSessionCartEntry(vestibyle, 2))
@@ -50,17 +45,14 @@ def test_normal_payment_plural_str(db, testapp, upcoming_event):
 
     assert payment_str == "2 Vestibyle-billetter"
 
-def test_long_payment_str(db, testapp, upcoming_event):
-    user = db.query(User).filter(User.firstname == "Jeff").first()
+def test_long_payment_str(db, upcoming_event, jeff_user, vipps_vestibyle_ticket_type,
+                          vipps_multisal_ticket_type, vipps_long_ticket_type):
+    user = jeff_user
     store_session = StoreSession(user, 1000, upcoming_event)
 
-    # Get some ticket types
-    vestibyle = db.query(TicketType).filter(TicketType.name == "Vestibyle").first()
-    multisal = db.query(TicketType).filter(TicketType.name == "Multisal").first()
-
-    # Invent some weird non-ticket type to overflow things
-    weirdType = TicketType("Weird long ticket type. it's a very long name. How long? Too long!", 20, "test type", False, False, False)
-    db.add(weirdType)
+    vestibyle = vipps_vestibyle_ticket_type
+    multisal = vipps_multisal_ticket_type
+    weirdType = vipps_long_ticket_type
 
     # Create cart entry
     store_session.cart_entries.append(StoreSessionCartEntry(vestibyle, 2))

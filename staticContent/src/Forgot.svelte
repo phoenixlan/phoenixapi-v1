@@ -107,7 +107,7 @@
 			{:else}
 			<Button color="primary" raised=true fullWidth=true form="loginForm" type="submit">Submit</Button>
 			{/if}
-			<p>Du kan også <a href={"register.html?client_id=" + encodeURIComponent(GET_PARAMS['client_id']) + "&redirect_uri=" + encodeURIComponent(GET_PARAMS['redirect_uri'])}>registrere deg</a> eller <a href={"login.html?client_id=" + encodeURIComponent(GET_PARAMS['client_id']) + "&redirect_uri=" + encodeURIComponent(GET_PARAMS['redirect_uri'])}>logge inn</a></p>
+			<p>Du kan også <a href={"login.html?client_id=" + encodeURIComponent(GET_PARAMS['client_id']) + "&redirect_uri=" + encodeURIComponent(GET_PARAMS['redirect_uri'])}>logge inn</a></p>
 		</OauthSecurity>
 	</Panel>
 	{:catch error}

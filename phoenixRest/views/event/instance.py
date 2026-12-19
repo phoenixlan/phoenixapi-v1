@@ -120,7 +120,7 @@ def get_all_applications(context, request):
     applications = request.db \
         .query(Application) \
         .filter(Application.event_uuid == context.eventInstance.uuid) \
-        .options(joinedload(Application.user)) \
+        .options(joinedload(Application.user).joinedload(User.user_personalia)) \
         .options(joinedload(Application.event)) \
         .options(joinedload(Application.crews).joinedload(ApplicationCrewMapping.crew)) \
         .order_by(Application.created.asc()).all()
@@ -129,13 +129,14 @@ def get_all_applications(context, request):
 
 @view_config(context=EventInstanceResource, name='ticket', request_method='GET', renderer='json', permission='event_tickets_get')
 def get_tickets(context, request):
-    tickets = request.db.query(Ticket).filter(Ticket.event_uuid == context.eventInstance.uuid).order_by(Ticket.ticket_id).options(joinedload(Ticket.owner), joinedload(Ticket.buyer), joinedload(Ticket.seater), joinedload(Ticket.ticket_type), joinedload(Ticket.payment), joinedload(Ticket.seat)).all()
+    tickets = request.db.query(Ticket).filter(Ticket.event_uuid == context.eventInstance.uuid).order_by(Ticket.ticket_id).options(joinedload(Ticket.owner).joinedload(User.user_personalia), joinedload(Ticket.buyer).joinedload(User.user_personalia), joinedload(Ticket.seater).joinedload(User.user_personalia), joinedload(Ticket.ticket_type), joinedload(Ticket.payment), joinedload(Ticket.seat)).all()
     return tickets
 
 @view_config(context=EventInstanceResource, name='new_memberships', request_method='GET', renderer='json', permission='event_memberships_get')
 def get_new_memberships(context, request):
     users = request.db.query(User).join(Ticket, Ticket.owner_uuid == User.uuid) \
         .join(TicketType, Ticket.ticket_type_uuid==TicketType.uuid) \
+        .options(joinedload(User.user_personalia), joinedload(User.membership_personalia)) \
         .filter(and_(Ticket.event_uuid == context.eventInstance.uuid, TicketType.grants_membership == True)).all()
     return [ map_user_with_secret_fields_membership_personalia(user, request) for user in users ]
 

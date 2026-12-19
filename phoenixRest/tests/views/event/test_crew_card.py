@@ -18,6 +18,18 @@ def test_crew_card_for_event_member(testapp, upcoming_event, chief_user, admin_t
     assert len(res.body) > 0
 
 
+def test_crew_card_requires_personalia(
+        testapp, upcoming_event, crew_user_without_personalia, admin_token):
+    res = testapp.get(
+        f'/event/{upcoming_event.uuid}/crew_card?user_uuid={crew_user_without_personalia.uuid}',
+        headers={'Authorization': 'Bearer ' + admin_token}, status=400
+    )
+    assert res.content_type == 'application/json'
+    assert res.json_body == {
+        'error': 'User has no personalia; cannot generate crew card'
+    }
+
+
 def test_crew_card_requires_user_uuid(testapp, upcoming_event, admin_token):
     """user_uuid is a required get parameter"""
     testapp.get('/event/%s/crew_card' % upcoming_event.uuid, headers=dict({

@@ -5,7 +5,9 @@ import transaction
 from phoenixRest.tests.test_app import TestApp
 from phoenixRest.models import setup_dbengine, get_tm_session
 from phoenixRest.models.core.event import Event
-from phoenixRest.models.core.user import Gender, User
+from phoenixRest.models.core.user import User
+from phoenixRest.models.core.user_consent import UserConsent, ConsentType
+from phoenixRest.models.core.user_personalia import Gender, UserPersonalia
 from phoenixRest.models.core.membership_personalia import MembershipPersonalia
 from phoenixRest.models.crew.crew import Crew
 from phoenixRest.models.crew.position import Position
@@ -21,8 +23,10 @@ from phoenixRest.models.tickets.seatmap import Seatmap
 from phoenixRest.models.tickets.row import Row
 from phoenixRest.models.tickets.seat import Seat
 from phoenixRest import main
+from phoenixRest.services.mail import MailService
 
 from datetime import date, datetime, timedelta
+from unittest.mock import Mock
 
 import logging
 log = logging.getLogger(__name__)
@@ -49,8 +53,25 @@ def db(app, tm):
     return get_tm_session(session_factory, tm)
 
 @pytest.fixture
-def app(dbengine):
-    return main({}, dbengine=dbengine, **get_appsettings('paste_pytest.ini'))
+def redis():
+    client = Mock(spec=['set', 'incr'])
+    # These tests exercise the endpoints, not the rate-limit thresholds.
+    client.incr.return_value = 1
+    return client
+
+@pytest.fixture
+def app(dbengine, redis):
+    return main({}, dbengine=dbengine, redis=redis, **get_appsettings('paste_pytest.ini'))
+
+@pytest.fixture
+def sent_emails(monkeypatch):
+    messages = []
+
+    def capture_mail(self, to, subject, body):
+        messages.append({'to': to, 'subject': subject, 'body': body})
+
+    monkeypatch.setattr(MailService, '_send_mail_impl', capture_mail)
+    return messages
 
 @pytest.fixture()
 def testapp(app, tm, db):
@@ -128,13 +149,34 @@ def testteam(db, testcrew):
     return team
 
 def _create_user(db, email, firstname, lastname, phone):
-    user = User(
-        email, 'sixcharacters', firstname, lastname,
+    user = User(email)
+    user.set_password('sixcharacters')
+    user.user_personalia = UserPersonalia(
+        user, firstname, lastname,
         date(1998, 3, 27), Gender.male, phone
     )
     db.add(user)
     db.flush()
     return user
+
+@pytest.fixture
+def user_without_personalia(db):
+    user = User('personalia@example.com')
+    user.set_password('sixcharacters')
+    db.add(user)
+    db.flush()
+    return user
+
+@pytest.fixture
+def user_personalia(db, user_without_personalia):
+    personalia = UserPersonalia(
+        user_without_personalia, 'Alex', 'Example',
+        date(1998, 3, 27), Gender.male, '91234567'
+    )
+    personalia.guardian_phone = '97654321'
+    db.add(personalia)
+    db.flush()
+    return personalia
 
 def _add_crew_position(db, user, testcrew, testteam=None):
     position = Position(None, None)
@@ -152,6 +194,11 @@ def _create_scoped_permission_user(db, event, permission, firstname, email):
     db.add(PositionMapping(user, position, event))
     db.flush()
     return user
+
+@pytest.fixture
+def crew_user_without_personalia(db, user_without_personalia, testcrew):
+    _add_crew_position(db, user_without_personalia, testcrew)
+    return user_without_personalia
 
 @pytest.fixture
 def admin_user(db, testcrew):
@@ -179,6 +226,13 @@ def jeff_user(db, testcrew, testteam):
 @pytest.fixture
 def adam_user(db):
     return _create_user(db, 'adam@example.com', 'Adam', 'Adamson', '99999999')
+
+@pytest.fixture
+def adam_event_notification_consent(db, adam_user):
+    consent = UserConsent(adam_user, ConsentType.event_notification, 'test')
+    db.add(consent)
+    db.flush()
+    return consent
 
 @pytest.fixture
 def ticket_admin_user(db, upcoming_event):
@@ -315,6 +369,19 @@ def previous_event(db, event_brand):
     return e
 
 @pytest.fixture
+def ancient_event(db, event_brand):
+    """Creates an event that happened long enough ago to be outside every cleanup period"""
+
+    event_start = datetime.now() - timedelta(days=365*5 + 3)
+    event_end = datetime.now() - timedelta(days=365*5)
+    event_booking = datetime.now() - timedelta(days=365*5 + 30)
+
+    e = Event("Ancient event", event_start, event_end, event_booking, 3600, 1800, {}, None, None, None, None, None, event_brand)
+    db.add(e)
+    db.flush()
+    return e
+
+@pytest.fixture
 def other_upcoming_event(db, other_event_brand):
     event_start = datetime.now() + timedelta(days=62)
     event_end = datetime.now() + timedelta(days=65)
@@ -380,6 +447,33 @@ def ticket_types(db, testapp, upcoming_event, admin_token):
         }), headers=dict({
             'Authorization': "Bearer " + admin_token
         }), status=200)
+
+@pytest.fixture
+def vipps_vestibyle_ticket_type(db, event_brand):
+    ticket_type = TicketType('Vestibyle', 100, 'Test ticket', True, True, True)
+    ticket_type.event_brand = event_brand
+    db.add(ticket_type)
+    db.flush()
+    return ticket_type
+
+@pytest.fixture
+def vipps_multisal_ticket_type(db, event_brand):
+    ticket_type = TicketType('Multisal', 200, 'Test ticket', True, True, True)
+    ticket_type.event_brand = event_brand
+    db.add(ticket_type)
+    db.flush()
+    return ticket_type
+
+@pytest.fixture
+def vipps_long_ticket_type(db, event_brand):
+    ticket_type = TicketType(
+        "Weird long ticket type. it's a very long name. How long? Too long!",
+        20, 'Test item', False, False, False
+    )
+    ticket_type.event_brand = event_brand
+    db.add(ticket_type)
+    db.flush()
+    return ticket_type
 
 @pytest.fixture
 def membership_ticket_type(db, ticket_types):

@@ -1,5 +1,12 @@
 version: '3'
 services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
   db:
     image: postgres:alpine
     env_file: .db_env
@@ -16,6 +23,8 @@ services:
       context: ../
       dockerfile: docker/test/Dockerfile
     depends_on:
+      redis:
+        condition: service_healthy
       db:
         condition: service_healthy
     command: pytest --cov=phoenixRest --cov-config=.coveragerc phoenixRest/tests

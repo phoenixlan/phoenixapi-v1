@@ -4,6 +4,7 @@ from pyramid.authorization import Authenticated, Allow
 from sqlalchemy import and_
 from sqlalchemy.orm import joinedload
 
+from phoenixRest.models.core.user import User
 from phoenixRest.models.crew.application import Application
 from phoenixRest.models.crew.application_crew_mapping import ApplicationCrewMapping
 
@@ -44,7 +45,7 @@ def get_all_applications(request):
     # Find all applications and sort them by time created
     applications = request.db \
         .query(Application) \
-        .options(joinedload(Application.user)) \
+        .options(joinedload(Application.user).joinedload(User.user_personalia)) \
         .options(joinedload(Application.event)) \
         .options(joinedload(Application.crews).joinedload(ApplicationCrewMapping.crew)) \
         .order_by(Application.created.asc()).all()

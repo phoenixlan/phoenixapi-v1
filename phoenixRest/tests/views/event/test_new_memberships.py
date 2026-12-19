@@ -11,7 +11,7 @@ def test_new_memberships_includes_membership_personalia(testapp, upcoming_event,
     assert len(memberships) == 1
     membership = memberships[0]
     assert membership['uuid'] == str(jeff_user.uuid)
-    assert membership['phone'] == jeff_user.phone
+    assert membership['user_personalia']['phone'] == jeff_user.user_personalia.phone
     assert membership['membership_personalia']['address'] == jeff_membership_personalia.address
     assert membership['membership_personalia']['postal_code'] == jeff_membership_personalia.postal_code
 
@@ -21,7 +21,7 @@ def test_new_memberships_includes_membership_personalia_as_brand_admin(testapp, 
     assert len(memberships) == 1
     membership = memberships[0]
     assert membership['uuid'] == str(jeff_user.uuid)
-    assert membership['phone'] == jeff_user.phone
+    assert membership['user_personalia']['phone'] == jeff_user.user_personalia.phone
     assert membership['membership_personalia']['address'] == jeff_membership_personalia.address
     assert membership['membership_personalia']['postal_code'] == jeff_membership_personalia.postal_code
 
