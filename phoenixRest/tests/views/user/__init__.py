@@ -183,6 +183,19 @@ def test_modify_user(testapp, admin_user, jeff_user, adam_user):
         "Authorization": "Bearer " + privileged_token
     }), status=200)
 
+    modified_user = testapp.get('/user/' + primary_testuser_uuid, headers=dict({
+        "Authorization": "Bearer " + privileged_token
+    }), status=200).json_body
+    assert modified_user['email'] == "adam.modified@example.com"
+
+    # Personalia fields belong to the personalia endpoint (Expects 400)
+    testapp.patch_json('/user/' + primary_testuser_uuid, dict({
+        'uuid': primary_testuser_uuid,
+        'phone': "12345678",
+    }), headers=dict({
+        "Authorization": "Bearer " + privileged_token
+    }), status=400)
+
     # Attempt to modify a user as a regular user (Expects 403)
     unprivileged_modify = testapp.patch_json('/user/' + primary_testuser_uuid, dict({
         'uuid': primary_testuser_uuid,

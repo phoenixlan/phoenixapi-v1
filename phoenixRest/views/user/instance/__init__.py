@@ -158,89 +158,34 @@ email_regex = re.compile("(?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?
 @view_config(context=UserInstanceResource, name='', request_method='PATCH', renderer='json', permission='user_modify')
 def modify_user(context, request):
 
+    # Personalia lives on UserPersonalia and is updated through PUT /user/{uuid}/personalia
+    personalia_fields = ['firstname', 'lastname', 'phone', 'guardian_phone', 'birthdate', 'gender']
+    if any(field in request.json_body for field in personalia_fields):
+        request.response.status = 400
+        return {
+            'error': "Personalia fields must be updated via /user/%s/personalia" % context.userInstance.uuid
+        }
+
     # Create an error list
     error = list()
 
     # Create and check variables
     user_uuid = request.json_body['uuid']
 
-    firstname = None
-    if 'firstname' in request.json_body:
-        firstname = request.json_body['firstname']
-        if type(firstname) != str:
-            error.append("invalid type for firstname (not string)")
-        if len(firstname) < 1:
-            error.append("firstname cannot be empty")
-
-    lastname = None
-    if 'lastname' in request.json_body:
-        lastname = request.json_body['lastname']
-        if type(lastname) != str:
-            error.append("invalid type for lastname (not string)")
-        if len(lastname) < 1:
-            error.append("lastname cannot be empty")
-
     email = None
     if 'email' in request.json_body:
         email = request.json_body['email']
         if type(email) != str:
             error.append("invalid type for email (not string)")
-        if email_regex.match(email) is None:
-            error.append("invalid email formatting - regex match failure") 
-        if request.db.query(User).filter(and_(
-                User.email == email.lower(), 
-                User.uuid != user_uuid
-            )).first():
-            error.append("email is already in use")
-
-    phone = None
-    if 'phone' in request.json_body:
-        phone = request.json_body['phone']
-        if type(phone) != str:
-            error.append("invalid type for phone (not string)")
-        if len(phone) < 1:
-            error.append("phone cannot be empty")
-        if request.db.query(User).filter(and_(
-                User.phone == phone, 
-                User.uuid != user_uuid
-            )).first():
-            error.append("phone number is already in use")
-
-    guardian_phone = None
-    if 'guardian_phone' in request.json_body:
-        guardian_phone = request.json_body['guardian_phone']
-        if type(guardian_phone) != str:
-            error.append("invalid type for guardian_phone (not string)")
-
-    birthdate = None
-    if 'birthdate' in request.json_body:
-        local_birthdate = request.json_body['birthdate']
-        if type(local_birthdate) != str:
-            error.append("invalid type for local_birthdate (not string)")
-        if len(local_birthdate) < 1:
-            error.append("local-birthdate cannot be empty")
-            print(local_birthdate)
         else:
-            try:
-                birthdate = date.fromisoformat(local_birthdate)
-            except:
-                error.append("failed to format birthdate to isoformat - invalid input.")
-
-            if birthdate:
-                if birthdate > date.today():
-                    error.append("invalid birthdate - cannot be in future")
-
-    gender = None
-    if 'gender' in request.json_body:
-        local_gender = request.json_body['gender']
-        if type(local_gender) != str:
-            error.append("invalid type for local_gender (not string)")
-        if(local_gender == "male"):
-            gender = Gender.male
-        elif(local_gender == "female"):
-            gender = Gender.female
-        else:
-            error.append("invalid gender (not male or female)")
+            email = email.lower()
+            if email_regex.match(email) is None:
+                error.append("invalid email formatting - regex match failure")
+            if request.db.query(User).filter(and_(
+                    User.email == email,
+                    User.uuid != user_uuid
+                )).first():
+                error.append("email is already in use")
 
     # Check if any errors occured while checking the variables and return them
     if len(error) > 0:
@@ -248,16 +193,10 @@ def modify_user(context, request):
         return {
             'error': "An error occured when attempting to update user information: %s." % ", ".join(error)
         }
-        
+
     # All checks passed, set the variables to the database and return a success message!
-    if firstname is not None: context.userInstance.firstname = firstname
-    if lastname is not None: context.userInstance.lastname = lastname
     if email is not None: context.userInstance.email = email
-    if phone is not None: context.userInstance.phone = phone
-    if guardian_phone is not None: context.userInstance.guardian_phone = guardian_phone
-    if birthdate is not None: context.userInstance.birthdate = birthdate
-    if gender is not None: context.userInstance.gender = gender
-    
+
     return {
         'info': 'User information updated successfully!',
     }
