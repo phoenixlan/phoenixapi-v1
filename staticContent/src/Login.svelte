@@ -40,9 +40,9 @@
 	let email = '';
 	let challengeEmail = '';
 	let challengeUuid = null;
-	let code = '';
+	let code = Array(7).fill('');
+	let digitInputs = [];
 	let tosAccepted = false;
-	let eventNoticeConsented = false;
 	let emailError = '';
 	let passwordError = '';
 	let challengeError = '';
@@ -102,9 +102,8 @@
 			challengeUuid = data.uuid;
 			challengeEmail = requestedEmail;
 			email = requestedEmail;
-			code = '';
+			code = Array(7).fill('');
 			tosAccepted = false;
-			eventNoticeConsented = false;
 			notice = resend ? 'Vi har sendt deg en ny kode. Bruk koden fra den nyeste e-posten.' : '';
 			currentLoginState = STATES.code;
 		} catch (error) {
@@ -122,24 +121,21 @@
 
 		challengeError = '';
 		notice = '';
-		const submittedCode = code.trim();
-		if (!/^[0-9]+$/.test(submittedCode)) {
+		const submittedCode = code.join('');
+		if (!/^[0-9]{7}$/.test(submittedCode)) {
 			challengeError = 'Skriv inn koden fra e-posten.';
 			return;
 		}
-		code = submittedCode;
 		currentLoginState = acceptingTerms ? STATES.acceptingTerms : STATES.verifyingCode;
 		try {
 			const { response, data } = await postJson(`/email_challenge/${challengeUuid}/respond`, {
 				code: submittedCode,
-				accepted_tos: acceptingTerms && tosAccepted,
-				...(acceptingTerms ? { event_notice_consent: eventNoticeConsented } : {})
+				accepted_tos: acceptingTerms && tosAccepted
 			});
 			if (response.ok) {
 				redirectToClient(data);
 			} else if (data && data.tos_required === true) {
 				tosAccepted = false;
-				eventNoticeConsented = false;
 				currentLoginState = STATES.terms;
 			} else {
 				challengeError = responseError(data);
@@ -174,9 +170,8 @@
 		if (currentLoginState !== STATES.code) return;
 		challengeUuid = null;
 		challengeEmail = '';
-		code = '';
+		code = Array(7).fill('');
 		tosAccepted = false;
-		eventNoticeConsented = false;
 		emailError = '';
 		passwordError = '';
 		challengeError = '';
@@ -187,9 +182,26 @@
 	function backToCode() {
 		if (currentLoginState !== STATES.terms) return;
 		tosAccepted = false;
-		eventNoticeConsented = false;
 		challengeError = '';
 		currentLoginState = STATES.code;
+	}
+
+	function enterDigits(index, text) {
+		const digits = text.replace(/\D/g, '').slice(0, 7);
+		// A full pasted or autofilled code fills every box, whichever box it landed in
+		const start = digits.length === 7 ? 0 : index;
+		code[index] = '';
+		for (let offset = 0; offset < digits.length && start + offset < 7; offset++) {
+			code[start + offset] = digits[offset];
+		}
+		if (digits) digitInputs[Math.min(start + digits.length, 6)].focus();
+	}
+
+	function eraseDigit(event, index) {
+		if (event.key !== 'Backspace' || code[index] || index === 0) return;
+		event.preventDefault();
+		code[index - 1] = '';
+		digitInputs[index - 1].focus();
 	}
 
 	function disableStep(event) {
@@ -288,17 +300,25 @@
 							<h1 tabindex="-1">Skriv inn koden</h1>
 							<p class="lead">Vi har sendt en innloggingskode til <b>{challengeEmail}</b>. Sjekk innboksen din.</p>
 							<form id="codeForm" on:submit|preventDefault={submitChallenge}>
-								<Textfield
-									type="text"
-									name="code"
-									inputmode="numeric"
-									autocomplete="one-time-code"
-									required
-									disabled={busy}
-									bind:value={code}
-									label="Innloggingskode"
-									message="Skriv inn den sjusifrede koden fra e-posten"
-								/>
+								<div class="digits" role="group" aria-label="Innloggingskode, sju siffer">
+									{#each code as digit, index}
+										<input
+											class="digit"
+											type="text"
+											inputmode="numeric"
+											pattern="[0-9]*"
+											autocomplete={index === 0 ? 'one-time-code' : 'off'}
+											aria-label={`Siffer ${index + 1} av 7`}
+											disabled={busy}
+											value={digit}
+											bind:this={digitInputs[index]}
+											on:focus={(event) => event.target.select()}
+											on:input={(event) => enterDigits(index, event.target.value)}
+											on:keydown={(event) => eraseDigit(event, index)}
+										/>
+									{/each}
+								</div>
+								<p class="hint">Skriv inn den sjusifrede koden fra e-posten</p>
 							</form>
 							{#if challengeError}<p class="error" role="alert">{challengeError}</p>{/if}
 							{#if notice}<p role="status">{notice}</p>{/if}
@@ -315,12 +335,10 @@
 							</div>
 						{:else if loginScreen === 'terms'}
 							<h1 tabindex="-1">Godta brukervilkårene</h1>
-							<p class="lead">Før du kan logge inn for første gang, må du godta brukervilkårene.</p>
+							<p class="lead">Før du kan lage konto og logge inn for første gang, må du godta brukervilkårene.</p>
 							<form id="termsForm" on:submit|preventDefault={submitChallenge}>
 								<Checkbox disabled={busy} bind:checked={tosAccepted}>Jeg godtar brukervilkårene for {metadata["name"]}</Checkbox>
-								<p>Brukervilkår, inkludert hvordan vi behandler informasjonen du gir oss, finner du <a href="tos.html" target="_blank" rel="noopener noreferrer">her.</a></p>
-								<Checkbox disabled={busy} bind:checked={eventNoticeConsented}>Send meg en e-post med påminnelse om kommende arrangementer</Checkbox>
-							</form>
+								<p>Brukervilkår, inkludert hvordan vi behandler informasjonen du gir oss, finner du <a href="tos.html" target="_blank" rel="noopener noreferrer">her.</a></p>							</form>
 							{#if challengeError}<p class="error" role="alert">{challengeError}</p>{/if}
 							{#if busy}
 								<div class="spinnerContainer" role="status" aria-label="Logger inn">
@@ -395,6 +413,41 @@
 		flex-wrap: wrap;
 		gap: 0.5em;
 		margin-top: 1em;
+	}
+
+	.digits {
+		display: grid;
+		grid-template-columns: repeat(7, minmax(0, 1fr));
+		gap: 0.4em;
+		margin: 0.5em 0;
+	}
+
+	.digit {
+		min-width: 0;
+		height: 3.5rem;
+		padding: 0;
+		margin: 0;
+
+		border: 1px solid #ccc;
+		border-radius: 6px;
+		background: #f4f4f4;
+
+		text-align: center;
+		font-size: 1.6rem;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+	.digit:focus {
+		outline: none;
+		border-color: #1976d2;
+		background: #fff;
+	}
+
+	.hint {
+		margin: 0;
+		color: #777;
+		font-size: 0.85em;
+		text-align: center;
 	}
 
 	.lead b {

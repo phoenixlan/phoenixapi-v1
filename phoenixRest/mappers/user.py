@@ -24,7 +24,7 @@ def map_user_with_secret_fields_membership_personalia(user, request):
         'email': user.email,
 
         'membership_personalia': user.membership_personalia,
-        'user_personalia': user.user_personalia,
+        'personalia': user.user_personalia,
 
         'tos_level': user.tos_level,
         'created': int(user.created.timestamp()),

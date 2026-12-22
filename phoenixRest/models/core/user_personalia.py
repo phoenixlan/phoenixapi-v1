@@ -26,7 +26,6 @@ from phoenixRest.models import Base
 from datetime import datetime, date
 
 import enum
-import uuid
 
 # For passwordless test user
 import os
@@ -50,7 +49,7 @@ def calculate_age(dob):
 
 class UserPersonalia(Base):
     __tablename__ = "user_personalia"
-    user_uuid = Column(UUID(as_uuid=True), ForeignKey("user.uuid"), primary_key=True, default=uuid.uuid4, unique=True, nullable=False)
+    user_uuid = Column(UUID(as_uuid=True), ForeignKey("user.uuid"), primary_key=True, unique=True, nullable=False)
     user = relationship("User", back_populates="user_personalia", uselist=False)
 
     firstname = Column(Text, nullable=False)

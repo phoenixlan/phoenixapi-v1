@@ -22,7 +22,7 @@ from phoenixRest.utils import emailChallengeCode
 from datetime import datetime, timedelta
 import uuid
 
-CHALLENGE_VALIDITY_MINUTES = 10
+CHALLENGE_VALIDITY_MINUTES = 30
 
 class EmailLoginChallenge(Base):
     __tablename__ = "email_login_challenge"

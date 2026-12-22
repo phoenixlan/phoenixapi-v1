@@ -555,7 +555,6 @@ def get_personalia(context, request):
 
 
 @view_config(context=UserInstanceResource, name='personalia', request_method='PUT', renderer='json', permission='upsert_personalia')
-@view_config(context=UserInstanceResource, name='upsert_personalia', request_method="PUT", renderer='json', permission="upsert_personalia")
 @validate(json_body={'firstname': str, 'surname': str, 'gender': str, "dateOfBirth": str, 'phone': str, 'guardianPhone': str})
 def upsert_personalia(context, request):
     """Create or update participation details for an existing user."""
@@ -563,63 +562,52 @@ def upsert_personalia(context, request):
         request.response.status = 429
         return {'error': RATE_LIMITED_MESSAGE}
 
+    # Create an error list
+    error = list()
+
     firstname = request.json_body['firstname'].strip()
     surname = request.json_body['surname'].strip()
     phone = request.json_body['phone'].strip()
     guardian_phone = request.json_body['guardianPhone'].strip() or None
 
     if len(firstname) < 1 or len(surname) < 1:
-        request.response.status = 400
-        return {
-            "error": "A name is required"
-        }
+        error.append("A name is required")
 
     if not phone:
-        request.response.status = 400
-        return {'error': "A phone number is required"}
+        error.append("A phone number is required")
+    elif request.db.query(UserPersonalia).filter(and_(
+            UserPersonalia.phone == phone,
+            UserPersonalia.user_uuid != context.userInstance.uuid
+        )).first() is not None:
+        error.append("A user by this phone number already exists")
 
+    birthdate = None
     if request.json_body["dateOfBirth"] == "":
-        request.response.status = 400
-        return {
-            "error": "Enter a valid birthdate"
-        }
-    try:
-        birthdate = date.fromisoformat(request.json_body["dateOfBirth"])
-    except ValueError:
-        request.response.status = 400
-        return {
-            "error": "Invalid birthdate format"
-        }
+        error.append("Enter a valid birthdate")
+    else:
+        try:
+            birthdate = date.fromisoformat(request.json_body["dateOfBirth"])
+        except ValueError:
+            error.append("Invalid birthdate format")
 
-    if birthdate > date.today():
-        request.response.status = 400
-        return {
-            "error": "Invalid birthday - you cannot be born in the future!"
-        }
+    if birthdate is not None:
+        if birthdate > date.today():
+            error.append("Invalid birthday - you cannot be born in the future!")
+        elif guardian_phone is None and calculate_age(birthdate) < 18:
+            error.append("You need to provide a guardian phone number")
 
     if request.json_body["gender"] == "male":
         gender = Gender.male
     elif request.json_body["gender"] == "female":
         gender = Gender.female
     else:
+        error.append("Invalid gender")
+
+    if len(error) > 0:
         request.response.status = 400
         return {
-            "error": "Invalid gender"
+            "error": ",".join(error)
         }
-
-    if guardian_phone is None and calculate_age(birthdate) < 18:
-        request.response.status = 400
-        return {
-            "error": "You need to provide a guardian phone number"
-        }
-
-    existing_phone = request.db.query(UserPersonalia).filter(and_(
-        UserPersonalia.phone == phone,
-        UserPersonalia.user_uuid != context.userInstance.uuid
-    )).first()
-    if existing_phone is not None:
-        request.response.status = 400
-        return {'error': "A user by this phone number already exists"}
 
     personalia = context.userInstance.user_personalia
     if personalia is None:

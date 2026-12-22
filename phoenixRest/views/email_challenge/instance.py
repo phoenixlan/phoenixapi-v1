@@ -77,14 +77,16 @@ def respond_challenge(context, request):
                 'error': "Please accept the terms of service",
                 "tos_required": True
             }
-        if type(request.json_body.get('event_notice_consent')) != bool:
-            request.response.status = 400
-            return {'error': 'event_notice_consent must be a boolean'}
+        # TODO: need to figure out how to deal with multitenancy here
+        # if type(request.json_body.get('event_notice_consent')) != bool:
+        #     request.response.status = 400
+        #     return {'error': 'event_notice_consent must be a boolean'}
 
         user = User(context.emailChallenge.email)
         request.db.add(user)
-        if request.json_body['event_notice_consent']:
-            request.db.add(UserConsent(user, ConsentType.event_notification, 'first_login'))
+        # TODO: need to figure out how to deal with multitenancy here
+        # if request.json_body['event_notice_consent']:
+        #     request.db.add(UserConsent(user, ConsentType.event_notification, 'first_login'))
 
     # Success: Hand out oauth code
     code = OauthCode(user)

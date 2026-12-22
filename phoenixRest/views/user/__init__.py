@@ -117,7 +117,7 @@ def email_login(context, request):
         request.response.status = 429
         return {'error': RATE_LIMITED_MESSAGE}
 
-    # If this is a CORS request, we care about it being a valid origin
+    # If the request comes with Origin, we verify it
     if "Origin" in request.headers:
         if request.headers["Origin"] not in request.registry.settings.get("email_challenge_valid_origins", "").split(","):
             request.response.status = 400
