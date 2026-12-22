@@ -3,6 +3,7 @@ import uuid
 from phoenixRest.models.crew.card_order import OrderStates
 
 def test_card_order(testapp:TestApp, upcoming_event, admin_user):
+    """Ensures an administrator can manage card orders through their lifecycle."""
     # Log in as an admin user
     admin_user_token, refresh = testapp.auth_get_tokens(admin_user.email, "sixcharacters")
     admin = testapp.get_user(admin_user_token)
@@ -88,6 +89,7 @@ def test_card_order(testapp:TestApp, upcoming_event, admin_user):
     assert len(res.json_body) == 2
 
 def test_card_order_as_brand_admin(testapp:TestApp, upcoming_event, brand_admin_user):
+    """Ensures a brand administrator can manage card orders for their event."""
 
     # Log in as an brand admin user
     brand_admin_user_token, refresh = testapp.auth_get_tokens(brand_admin_user.email, "sixcharacters")
@@ -176,6 +178,7 @@ def test_card_order_as_brand_admin(testapp:TestApp, upcoming_event, brand_admin_
 
 def test_card_order_generation_requires_personalia(
         testapp, upcoming_event, crew_user_without_personalia, admin_token):
+    """Ensures missing personalia prevents generation without changing the card order."""
     headers = {'Authorization': 'Bearer ' + admin_token}
     order = testapp.post_json(f'/event/{upcoming_event.uuid}/card_order', {
         'user_uuid': str(crew_user_without_personalia.uuid)

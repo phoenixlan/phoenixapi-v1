@@ -5,23 +5,28 @@ def _get_new_memberships(testapp, event, user, status=200):
     }), status=status)
 
 def test_new_memberships_includes_membership_personalia(testapp, upcoming_event, admin_user, jeff_user, jeff_membership_ticket, jeff_membership_personalia):
-    """Members with personalia get it returned alongside their user"""
+    """Ensures administrators receive both user and membership personalia for new members."""
     memberships = _get_new_memberships(testapp, upcoming_event, admin_user).json_body
 
     assert len(memberships) == 1
+
     membership = memberships[0]
     assert membership['uuid'] == str(jeff_user.uuid)
     assert membership['user_personalia']['phone'] == jeff_user.user_personalia.phone
+
     assert membership['membership_personalia']['address'] == jeff_membership_personalia.address
     assert membership['membership_personalia']['postal_code'] == jeff_membership_personalia.postal_code
 
 def test_new_memberships_includes_membership_personalia_as_brand_admin(testapp, upcoming_event, brand_admin_user, jeff_user, jeff_membership_ticket, jeff_membership_personalia):
+    """Ensures brand administrators receive both user and membership personalia for new members."""
     memberships = _get_new_memberships(testapp, upcoming_event, brand_admin_user).json_body
 
     assert len(memberships) == 1
+
     membership = memberships[0]
     assert membership['uuid'] == str(jeff_user.uuid)
     assert membership['user_personalia']['phone'] == jeff_user.user_personalia.phone
+
     assert membership['membership_personalia']['address'] == jeff_membership_personalia.address
     assert membership['membership_personalia']['postal_code'] == jeff_membership_personalia.postal_code
 

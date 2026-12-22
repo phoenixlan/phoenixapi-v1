@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from phoenixRest.models.crew.position import Position
 
 def test_crew_mail_dryryn(
@@ -214,26 +216,26 @@ def test_invalid_mail_category_dryrun(testapp, upcoming_event, admin_user):
         "Authorization": "Bearer " + sender_token
     }), status=400)
 
+@pytest.mark.parametrize('age, expected_count', [(20, 2), (40, 1)])
 def test_consent_mail_age_limit(
         db, testapp, upcoming_event, admin_user, adam_user,
-        adam_event_notification_consent):
-    sender_token, refresh = testapp.auth_get_tokens(admin_user.email, 'sixcharacters')
+        adam_event_notification_consent, age, expected_count):
+    """Ensures event notifications count only consenting users below the age limit."""
+    sender_token, _ = testapp.auth_get_tokens(admin_user.email, 'sixcharacters')
     upcoming_event.participant_age_limit_inclusive = 30
     event_year = upcoming_event.start_time.year
     admin_user.user_personalia.birthdate = date(event_year - 20, 1, 1)
+    adam_user.user_personalia.birthdate = date(event_year - age, 1, 1)
+    db.flush()
 
-    # The sender receives a copy; Adam only receives one when below the age limit.
-    for age, expected_count in [(20, 2), (40, 1)]:
-        adam_user.user_personalia.birthdate = date(event_year - age, 1, 1)
-        db.flush()
+    result = testapp.post_json('/email/dryrun', {
+        'recipient_category': 'event_notification',
+        'subject': 'hello',
+        'body': '# Foo bar\nHello',
+        'brand_uuid': str(upcoming_event.event_brand.uuid)
+    }, headers={
+        'Authorization': 'Bearer ' + sender_token
+    }, status=200).json_body
 
-        result = testapp.post_json('/email/dryrun', {
-            'recipient_category': 'event_notification',
-            'subject': 'hello',
-            'body': '# Foo bar\nHello',
-            'brand_uuid': str(upcoming_event.event_brand.uuid)
-        }, headers={
-            'Authorization': 'Bearer ' + sender_token
-        }, status=200).json_body
-
-        assert result['count'] == expected_count
+    # Does the count include the sender's copy and only eligible recipients?
+    assert result['count'] == expected_count

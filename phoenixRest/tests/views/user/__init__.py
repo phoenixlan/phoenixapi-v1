@@ -3,6 +3,7 @@ import time
 
 def test_search_users_returns_matching_user(
         testapp, admin_user, jeff_user):
+    """Ensures user search returns matching users with their personalia."""
     token, refresh = testapp.auth_get_tokens(
         admin_user.email, 'sixcharacters'
     )
@@ -16,6 +17,7 @@ def test_search_users_returns_matching_user(
 
     assert [user['uuid'] for user in users] == [str(jeff_user.uuid)]
     assert users[0]['email'] == jeff_user.email
+
     personalia = users[0]['personalia']
     assert personalia['firstname'] == jeff_user.user_personalia.firstname
     assert personalia['lastname'] == jeff_user.user_personalia.lastname
@@ -25,6 +27,7 @@ def test_search_users_returns_matching_user(
 
 def test_search_users_finds_user_without_personalia(
         testapp, admin_user, user_without_personalia):
+    """Ensures user search includes matching users whose personalia is missing."""
     token, refresh = testapp.auth_get_tokens(
         admin_user.email, 'sixcharacters'
     )
@@ -42,7 +45,7 @@ def test_search_users_finds_user_without_personalia(
 
 def test_search_users_case_insensitivity(
         testapp, admin_user, jeff_user):
-    """The search endpoint should be case insensitive"""
+    """Ensures user search matches first and last names regardless of case."""
     token, refresh = testapp.auth_get_tokens(
         admin_user.email, 'sixcharacters'
     )
