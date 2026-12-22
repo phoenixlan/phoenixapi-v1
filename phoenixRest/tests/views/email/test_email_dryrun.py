@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 
 from phoenixRest.models.crew.position import Position
+from phoenixRest.models.core.user_consent import UserConsent, ConsentType
 
 def test_crew_mail_dryryn(
         db, testapp, upcoming_event, admin_user, greg_user, jeff_user,
@@ -218,9 +219,9 @@ def test_invalid_mail_category_dryrun(testapp, upcoming_event, admin_user):
 
 @pytest.mark.parametrize('age, expected_count', [(20, 2), (40, 1)])
 def test_consent_mail_age_limit(
-        db, testapp, upcoming_event, admin_user, adam_user,
-        adam_event_notification_consent, age, expected_count):
+        db, testapp, upcoming_event, admin_user, adam_user, age, expected_count):
     """Ensures event notifications count only consenting users below the age limit."""
+    db.add(UserConsent(adam_user, ConsentType.event_notification, 'test'))
     sender_token, _ = testapp.auth_get_tokens(admin_user.email, 'sixcharacters')
     upcoming_event.participant_age_limit_inclusive = 30
     event_year = upcoming_event.start_time.year

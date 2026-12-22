@@ -6,7 +6,6 @@ from phoenixRest.tests.test_app import TestApp
 from phoenixRest.models import setup_dbengine, get_tm_session
 from phoenixRest.models.core.event import Event
 from phoenixRest.models.core.user import User
-from phoenixRest.models.core.user_consent import UserConsent, ConsentType
 from phoenixRest.models.core.user_personalia import Gender, UserPersonalia
 from phoenixRest.models.core.membership_personalia import MembershipPersonalia
 from phoenixRest.models.crew.crew import Crew
@@ -226,13 +225,6 @@ def jeff_user(db, testcrew, testteam):
 @pytest.fixture
 def adam_user(db):
     return _create_user(db, 'adam@example.com', 'Adam', 'Adamson', '99999999')
-
-@pytest.fixture
-def adam_event_notification_consent(db, adam_user):
-    consent = UserConsent(adam_user, ConsentType.event_notification, 'test')
-    db.add(consent)
-    db.flush()
-    return consent
 
 @pytest.fixture
 def ticket_admin_user(db, upcoming_event):

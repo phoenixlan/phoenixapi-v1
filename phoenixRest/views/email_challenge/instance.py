@@ -9,6 +9,7 @@ from pyramid.authorization import Authenticated, Everyone, Deny, Allow
 from phoenixRest.models.core.email_login_challenge import EmailLoginChallenge
 from phoenixRest.models.crew.position_mapping import PositionMapping
 from phoenixRest.models.core.user import User
+from phoenixRest.models.core.user_consent import UserConsent, ConsentType
 from phoenixRest.models.core.oauth.oauthCode import OauthCode
 
 from phoenixRest.utils import validate
@@ -76,8 +77,14 @@ def respond_challenge(context, request):
                 'error': "Please accept the terms of service",
                 "tos_required": True
             }
+        if type(request.json_body.get('event_notice_consent')) != bool:
+            request.response.status = 400
+            return {'error': 'event_notice_consent must be a boolean'}
+
         user = User(context.emailChallenge.email)
         request.db.add(user)
+        if request.json_body['event_notice_consent']:
+            request.db.add(UserConsent(user, ConsentType.event_notification, 'first_login'))
 
     # Success: Hand out oauth code
     code = OauthCode(user)

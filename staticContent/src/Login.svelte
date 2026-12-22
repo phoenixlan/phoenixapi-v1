@@ -42,6 +42,7 @@
 	let challengeUuid = null;
 	let code = '';
 	let tosAccepted = false;
+	let eventNoticeConsented = false;
 	let emailError = '';
 	let passwordError = '';
 	let challengeError = '';
@@ -103,6 +104,7 @@
 			email = requestedEmail;
 			code = '';
 			tosAccepted = false;
+			eventNoticeConsented = false;
 			notice = resend ? 'Vi har sendt deg en ny kode. Bruk koden fra den nyeste e-posten.' : '';
 			currentLoginState = STATES.code;
 		} catch (error) {
@@ -130,12 +132,14 @@
 		try {
 			const { response, data } = await postJson(`/email_challenge/${challengeUuid}/respond`, {
 				code: submittedCode,
-				accepted_tos: acceptingTerms && tosAccepted
+				accepted_tos: acceptingTerms && tosAccepted,
+				...(acceptingTerms ? { event_notice_consent: eventNoticeConsented } : {})
 			});
 			if (response.ok) {
 				redirectToClient(data);
 			} else if (data && data.tos_required === true) {
 				tosAccepted = false;
+				eventNoticeConsented = false;
 				currentLoginState = STATES.terms;
 			} else {
 				challengeError = responseError(data);
@@ -172,6 +176,7 @@
 		challengeEmail = '';
 		code = '';
 		tosAccepted = false;
+		eventNoticeConsented = false;
 		emailError = '';
 		passwordError = '';
 		challengeError = '';
@@ -182,6 +187,7 @@
 	function backToCode() {
 		if (currentLoginState !== STATES.terms) return;
 		tosAccepted = false;
+		eventNoticeConsented = false;
 		challengeError = '';
 		currentLoginState = STATES.code;
 	}
@@ -313,6 +319,7 @@
 							<form id="termsForm" on:submit|preventDefault={submitChallenge}>
 								<Checkbox disabled={busy} bind:checked={tosAccepted}>Jeg godtar brukervilkårene for {metadata["name"]}</Checkbox>
 								<p>Brukervilkår, inkludert hvordan vi behandler informasjonen du gir oss, finner du <a href="tos.html" target="_blank" rel="noopener noreferrer">her.</a></p>
+								<Checkbox disabled={busy} bind:checked={eventNoticeConsented}>Send meg en e-post med påminnelse om kommende arrangementer</Checkbox>
 							</form>
 							{#if challengeError}<p class="error" role="alert">{challengeError}</p>{/if}
 							{#if busy}
