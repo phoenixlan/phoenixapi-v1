@@ -38,10 +38,10 @@ def validate(get=[], json_body={}, post={}):
 """
 Only attempt to query db for instance if the uuid is valid
 """
-def validateUuidAndQuery(request, instanceType, field, instanceUuid: str):
+def validateUuidAndQuery(request, instanceType, field, instanceUuid: str, *options):
 	try:
 		uuid.UUID(hex=instanceUuid, version=4)
-		return request.db.query(instanceType).filter(field == instanceUuid).first()
+		return request.db.query(instanceType).options(*options).filter(field == instanceUuid).first()
 	except:
 		return None
 
@@ -52,5 +52,12 @@ def randomCode(length: int):
 	code = ""
 	for i in range(0,length):
 		code += string.ascii_letters[secrets.randbelow(len(string.ascii_letters))]
+
+	return code
+
+def emailChallengeCode(length: int):
+	code = ""
+	for i in range(0,length):
+		code += string.digits[secrets.randbelow(len(string.digits))]
 
 	return code

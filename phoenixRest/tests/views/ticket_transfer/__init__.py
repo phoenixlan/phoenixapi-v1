@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import pyotp
 
 def test_ticket_transfer_flow(testapp, upcoming_event, ticket_types, admin_user, jeff_user, adam_user):
+    """Ensures ticket transfer and reversal update ownership, history, and permissions throughout the flow."""
     # test is an admin
     sender_token, refresh = testapp.auth_get_tokens(admin_user.email, 'sixcharacters')
     receiver_token, refresh = testapp.auth_get_tokens(jeff_user.email, 'sixcharacters')
@@ -33,6 +34,7 @@ def test_ticket_transfer_flow(testapp, upcoming_event, ticket_types, admin_user,
     owned_tickets = testapp.get('/user/%s/owned_tickets' % sender_user['uuid'], headers=dict({
         "Authorization": "Bearer " + sender_token 
     }), status=200).json_body
+
     assert len(owned_tickets) > 0
 
     # Get the tickets owned by the recipient prior to transfer
@@ -60,12 +62,14 @@ def test_ticket_transfer_flow(testapp, upcoming_event, ticket_types, admin_user,
     transferred_ticket = testapp.get('/ticket/%s' % transfer_ticket['ticket_id'], headers=dict({
         "Authorization": "Bearer " + receiver_token
     }), status=200).json_body
+
     assert transferred_ticket['owner']['uuid'] == receiver_user['uuid']
 
     # Verify that a ticket disappeared
     owned_tickets_post_transfer = testapp.get('/user/%s/owned_tickets' % sender_user['uuid'], headers=dict({
         "Authorization": "Bearer " + sender_token 
     }), status=200).json_body
+
     assert len(owned_tickets_post_transfer) < len(owned_tickets)
 
     # Check that the recipient received a ticket
@@ -87,8 +91,15 @@ def test_ticket_transfer_flow(testapp, upcoming_event, ticket_types, admin_user,
     }), status=200).json_body
 
     assert len(receiver_transfers) == 1
-
     assert receiver_transfers[0]['uuid'] == sender_transfers[0]['uuid']
+
+    for field, user in [('from_user', admin_user), ('to_user', jeff_user)]:
+        serialized = receiver_transfers[0][field]
+        assert set(serialized) == {'uuid', 'avatar_urls', 'personalia'}
+        assert serialized['personalia'] == {
+            'firstname': user.user_personalia.firstname,
+            'lastname': user.user_personalia.lastname,
+        }
 
     assert not sender_transfers[0]['expired']
     assert not sender_transfers[0]['reverted']
@@ -124,7 +135,6 @@ def test_ticket_transfer_flow(testapp, upcoming_event, ticket_types, admin_user,
     }), status=200).json_body
 
     assert len(receiver_transfers) == 1
-
     assert sender_transfers[0]['reverted']
     assert receiver_transfers[0]['reverted']
 
@@ -132,6 +142,7 @@ def test_ticket_transfer_flow(testapp, upcoming_event, ticket_types, admin_user,
     transferred_ticket = testapp.get('/ticket/%s' % transfer_ticket['ticket_id'], headers=dict({
         "Authorization": "Bearer " + sender_token
     }), status=200).json_body
+
     assert transferred_ticket['owner']['uuid'] == sender_user['uuid']
 
     # You cannot revert something that is already reverted
@@ -275,6 +286,7 @@ def test_revert_invalidates_recipient_totp(testapp, jeff_user, adam_user, jeff_m
     }), status=403)
 
 def test_revert_resets_seater(testapp, jeff_user, adam_user, jeff_membership_ticket):
+    """Ensures reverting a transfer restores the original owner as the seater."""
     sender_token, refresh = testapp.auth_get_tokens(jeff_user.email, 'sixcharacters')
     receiver_token, refresh = testapp.auth_get_tokens(adam_user.email, 'sixcharacters')
 
@@ -289,7 +301,15 @@ def test_revert_resets_seater(testapp, jeff_user, adam_user, jeff_membership_tic
     }), headers=dict({
         "Authorization": "Bearer " + receiver_token
     }), status=200).json_body
+
     assert ticket['seater']['uuid'] == str(adam_user.uuid)
+
+    for field in ['owner', 'seater']:
+        assert set(ticket[field]) == {'uuid', 'avatar_urls', 'personalia'}
+        assert ticket[field]['personalia'] == {
+            'firstname': adam_user.user_personalia.firstname,
+            'lastname': adam_user.user_personalia.lastname,
+        }
 
     testapp.post_json('/ticket_transfer/%s/revert' % transfer['uuid'], dict({
     }), headers=dict({
@@ -299,5 +319,30 @@ def test_revert_resets_seater(testapp, jeff_user, adam_user, jeff_membership_tic
     ticket = testapp.get('/ticket/%s' % jeff_membership_ticket.ticket_id, headers=dict({
         "Authorization": "Bearer " + sender_token
     }), status=200).json_body
+
     assert ticket['owner']['uuid'] == str(jeff_user.uuid)
     assert ticket['seater']['uuid'] == str(jeff_user.uuid)
+
+
+def test_transfer_to_user_without_personalia(
+        testapp, jeff_user, user_without_personalia, jeff_membership_ticket):
+    """Ensures transfers to users without personalia return null details in the response and history."""
+    token, _ = testapp.auth_get_tokens(jeff_user.email, 'sixcharacters')
+    headers = {'Authorization': 'Bearer ' + token}
+
+    transfer = testapp.post_json(
+        '/ticket/%s/transfer' % jeff_membership_ticket.ticket_id,
+        {'user_email': user_without_personalia.email},
+        headers=headers, status=200,
+    ).json_body
+
+    assert transfer['to_user']['personalia'] is None
+    assert transfer['ticket']['owner']['personalia'] is None
+
+    history = testapp.get(
+        '/user/%s/ticket_transfers' % jeff_user.uuid,
+        params={'event_uuid': str(jeff_membership_ticket.event_uuid)},
+        headers=headers, status=200,
+    ).json_body
+
+    assert history[0]['to_user']['personalia'] is None

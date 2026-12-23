@@ -2,6 +2,7 @@ from pyramid.view import view_config
 from pyramid.authorization import Allow
 
 
+from phoenixRest.models.core.user import User
 from phoenixRest.models.tickets.ticket import Ticket
 from phoenixRest.resource import resource
 
@@ -34,4 +35,4 @@ class TicketResource(object):
 
 @view_config(name='', context=TicketResource, request_method='GET', renderer='json', permission='getAll')
 def get_all_tickets(context, request):
-    return request.db.query(Ticket).order_by(Ticket.ticket_id).options(joinedload(Ticket.owner), joinedload(Ticket.buyer), joinedload(Ticket.seater), joinedload(Ticket.ticket_type), joinedload(Ticket.payment), joinedload(Ticket.seat)).all()
+    return request.db.query(Ticket).order_by(Ticket.ticket_id).options(joinedload(Ticket.owner).joinedload(User.user_personalia), joinedload(Ticket.buyer).joinedload(User.user_personalia), joinedload(Ticket.seater).joinedload(User.user_personalia), joinedload(Ticket.ticket_type), joinedload(Ticket.payment), joinedload(Ticket.seat)).all()

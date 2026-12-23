@@ -1,8 +1,9 @@
-from phoenixRest.models.core.event import Event
-from phoenixRest.models.core.user_consent import UserConsent, ConsentType
-from phoenixRest.models.core.consent_withdrawal_code import ConsentWithdrawalCode
-from phoenixRest.models.core.user import User
+from datetime import date
+
+import pytest
+
 from phoenixRest.models.crew.position import Position
+from phoenixRest.models.core.user_consent import UserConsent, ConsentType
 
 def test_crew_mail_dryryn(
         db, testapp, upcoming_event, admin_user, greg_user, jeff_user,
@@ -216,32 +217,26 @@ def test_invalid_mail_category_dryrun(testapp, upcoming_event, admin_user):
         "Authorization": "Bearer " + sender_token
     }), status=400)
 
-def test_consent_mail_age_limit(db, testapp, upcoming_event, admin_user, greg_user, jeff_user, adam_user):
-    # test is an admin
-    sender_token, refresh = testapp.auth_get_tokens(admin_user.email, 'sixcharacters')
-    adam_token, refresh = testapp.auth_get_tokens(adam_user.email, 'sixcharacters')
-
-    sender_user = testapp.get_user(sender_token)
-    adam_user = testapp.get_user(adam_token)
-
-    # Get current event, set an age limit
-    upcoming_event.participant_age_limit_inclusive = 300
+@pytest.mark.parametrize('age, expected_count', [(20, 2), (40, 1)])
+def test_consent_mail_age_limit(
+        db, testapp, upcoming_event, admin_user, adam_user, age, expected_count):
+    """Ensures event notifications count only consenting users below the age limit."""
+    db.add(UserConsent(adam_user, ConsentType.event_notification, 'test'))
+    sender_token, _ = testapp.auth_get_tokens(admin_user.email, 'sixcharacters')
+    upcoming_event.participant_age_limit_inclusive = 30
+    event_year = upcoming_event.start_time.year
+    admin_user.user_personalia.birthdate = date(event_year - 20, 1, 1)
+    adam_user.user_personalia.birthdate = date(event_year - age, 1, 1)
     db.flush()
 
-    # Add record reflecting that adam consented to marketing mail
-    adam_user_obj = db.query(User).filter(User.uuid == adam_user['uuid']).first()
-    consent = UserConsent(adam_user_obj, ConsentType.event_notification, "test")
-    db.add(consent)
-    db.flush()
-
-    # Check that the count changed
-    consenting_user_result = testapp.post_json('/email/dryrun', dict({
-        'recipient_category': "event_notification",
-        'subject': "hello",
-        'body': "# Foo bar\nHello",
+    result = testapp.post_json('/email/dryrun', {
+        'recipient_category': 'event_notification',
+        'subject': 'hello',
+        'body': '# Foo bar\nHello',
         'brand_uuid': str(upcoming_event.event_brand.uuid)
-    }), headers=dict({
-        "Authorization": "Bearer " + sender_token
-    }), status=200).json_body
+    }, headers={
+        'Authorization': 'Bearer ' + sender_token
+    }, status=200).json_body
 
-    assert consenting_user_result['count'] == 2 # Only the current user
+    # Does the count include the sender's copy and only eligible recipients?
+    assert result['count'] == expected_count

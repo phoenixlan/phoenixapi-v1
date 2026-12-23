@@ -42,7 +42,7 @@
 			{:then data}
             <SvelteMarkdown source={ data } />
 			{:catch error}
-			<b>Kunne ikke hente regler for bruk - en registrering nå er ikke gyldig</b>
+			<b>Kunne ikke hente regler for bruk</b>
 			{/await}
 	</Panel>
 </main>

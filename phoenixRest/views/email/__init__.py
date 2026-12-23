@@ -6,6 +6,7 @@ from pyramid.httpexceptions import (
 from pyramid.authorization import Authenticated, Everyone, Deny, Allow
 
 from phoenixRest.models.core.user import User
+from phoenixRest.models.core.user_personalia import UserPersonalia
 from phoenixRest.models.core.consent_withdrawal_code import ConsentWithdrawalCode
 from phoenixRest.models.core.user_consent import UserConsent, ConsentType
 from phoenixRest.models.core.event import Event, get_current_event
@@ -81,7 +82,9 @@ def get_recipients_by_category(request, category, argument, brand):
                 # on the day of the event start
                 calculated_age_limit = current_event.start_time - timedelta(days=365*(current_event.participant_age_limit_inclusive+1))
 
-                query = query.filter(User.birthdate >= calculated_age_limit)
+                query = query.join(User.user_personalia).filter(
+                    UserPersonalia.birthdate >= calculated_age_limit
+                )
             
             return query.filter(or_(
                     and_(
@@ -278,4 +281,3 @@ def send_mail(context, request):
     return {
         "sent": len(recipients)
     }
-

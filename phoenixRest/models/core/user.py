@@ -18,6 +18,8 @@ from sqlalchemy.orm import relationship
 from sqlalchemy import or_
 
 from phoenixRest.models import Base
+from phoenixRest.mappers.user_personalia import map_personalia_name
+from phoenixRest.models.core.user_personalia import Gender
 
 from datetime import datetime, date
 
@@ -35,17 +37,6 @@ log = logging.getLogger(__name__)
 
 MIN_PASSWORD_LENGTH = 6
 
-class Gender(enum.Enum):
-    male = 1
-    female = 2
-
-def calculate_age(dob):
-        today = date.today()
-        years = today.year - dob.year
-        if today.month < dob.month or (today.month == dob.month and today.day < dob.day):
-            years -= 1
-        return years
-
 # Stores what "secret" ticket types a user has access to
 EventTicketTypeMappingActivations = Table('user_event_ticket_type_activations', Base.metadata, 
     Column('user_uuid', UUID(as_uuid=True), ForeignKey('user.uuid')),
@@ -58,18 +49,9 @@ class User(Base):
     
     email = Column(Text, unique=True, nullable=False)
 
-    firstname = Column(Text, nullable=False)
-    lastname = Column(Text, nullable=False)
-
-    birthdate = Column(Date, nullable=False)
-    gender = Column(Enum(Gender), nullable=False)
-
-    phone = Column(Text, nullable=False)
-    guardian_phone = Column(Text, nullable=True)
-
     tos_level = Column(Integer, nullable=False, default=0)
 
-    password = Column(Text, nullable=False)
+    password = Column(Text, nullable=True)
     password_type = Column(Integer, nullable=False, default=0)
 
     position_mappings = relationship("PositionMapping", back_populates="user")
@@ -79,12 +61,11 @@ class User(Base):
     avatar = relationship("Avatar", uselist=False, back_populates="user")
 
     membership_personalia = relationship("MembershipPersonalia", uselist=False, back_populates="user")
+    user_personalia = relationship("UserPersonalia", uselist=False, back_populates="user")
 
     owned_tickets = relationship("Ticket", back_populates="owner", foreign_keys="[Ticket.owner_uuid]")
     purchased_tickets = relationship("Ticket", back_populates="buyer", foreign_keys="[Ticket.buyer_uuid]")
     seatable_tickets = relationship("Ticket", back_populates="seater", foreign_keys="[Ticket.seater_uuid]")
-
-    activation_code = relationship("ActivationCode", uselist=False, back_populates="user")
 
     discord_mapping = relationship("DiscordMapping", uselist=False, back_populates="user")
 
@@ -92,20 +73,9 @@ class User(Base):
 
     event_ticket_type_activations = relationship("EventTicketTypeMapping", secondary=EventTicketTypeMappingActivations)
 
-    def __init__(self, email: str, password: str,
-            firstname: str, lastname: str, birthdate: date, gender: Gender,
-            phone: str):
+    def __init__(self, email: str):
         self.email = email
 
-        self.firstname = firstname
-        self.lastname = lastname
-
-        self.birthdate = birthdate
-        self.gender = gender
-
-        self.phone = phone
-
-        self.password = argon2.hash(password)
         self.password_type = 1
 
         self.created = datetime.now()
@@ -113,12 +83,15 @@ class User(Base):
     def get_avatar_urls(self, request):
         if self.avatar is None:
             api_root = request.registry.settings['api.root']
-            filename = "default_child.png"
-            if self.get_age() >= 16:
-                if self.gender == Gender.male:
-                    filename = "default_gutt.png"
-                else:
-                    filename = "default_jente.png"
+            filename = "default.png"
+
+            if self.user_personalia is not None:
+                filename = "default_child.png"
+                if self.user_personalia.get_age() >= 16:
+                    if self.user_personalia.gender == Gender.male:
+                        filename = "default_gutt.png"
+                    else:
+                        filename = "default_jente.png"
             avatar_url = "%s/static/default_avatars/%s" % (api_root, filename)
             return {
                 'sd': avatar_url,
@@ -131,17 +104,10 @@ class User(Base):
     def __json__(self, request):
         return {
             'uuid': str(self.uuid),
-            
-            'firstname': self.firstname,
-            'lastname': self.lastname,
-            
-            'gender': str(self.gender),
+            'personalia': map_personalia_name(self.user_personalia),
 
             'avatar_urls': self.get_avatar_urls(request)
         }
-    
-    def get_age(self):
-        return calculate_age(self.birthdate)
 
     def _verify_type1(self, password):
         return argon2.verify(password, self.password)
@@ -155,6 +121,10 @@ class User(Base):
         return len(password) > 6
 
     def verify_password(self, password):
+        if self.password is None:
+            log.warning("User {self.uuid} tried to verify password - but no password is set")
+            return False
+
         if self.password_type == 0:
             raise RuntimeError("Legacy SHA-256 password hashes are no longer supported")
         elif self.password_type == 1:

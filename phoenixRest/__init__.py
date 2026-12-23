@@ -33,6 +33,8 @@ from pyramid.config import Configurator
 from pyramid.events import NewRequest, NewResponse, subscriber
 from pyramid.authorization import ACLAuthorizationPolicy
 
+from sqlalchemy.orm import joinedload
+
 from phoenixRest.models.core.user import User
 
 from phoenixRest.resource import RootResource
@@ -71,7 +73,7 @@ def add_role_principals(userid, request):
 def user(request):
     uuid = request.authenticated_userid
 
-    user = request.db.query(User).filter(User.uuid == uuid).first()
+    user = request.db.query(User).options(joinedload(User.user_personalia)).filter(User.uuid == uuid).first()
     if user is None:
         raise HTTPForbidden()
     return user
@@ -90,7 +92,7 @@ def service_manager(manager: ServiceManager):
         return manager
     return inner
 
-def main(global_config, **settings):
+def main(global_config, redis=None, **settings):
     log.debug("Hello! The server is starting")
 
     config = Configurator(settings=settings, root_factory=RootResource)
@@ -110,6 +112,11 @@ def main(global_config, **settings):
 
     # Add database
     config.include('.models')
+
+    if redis is None:
+        config.include('pyramid_redis')
+    else:
+        config.add_request_method(lambda request: redis, name='redis', reify=True)
 
     # Add the user property to the request object
     config.add_request_method(user, reify=True)

@@ -6,7 +6,8 @@ from pyramid.httpexceptions import (
 )
 from pyramid.authorization import Authenticated, Everyone, Deny, Allow
 
-from phoenixRest.models.core.user import Gender, User
+from phoenixRest.models.core.user import User
+from phoenixRest.models.core.user_personalia import Gender, UserPersonalia, calculate_age
 from phoenixRest.models.core.membership_personalia import MembershipPersonalia
 from phoenixRest.models.core.friendship import Friendship
 from phoenixRest.models.core.event import Event
@@ -28,6 +29,7 @@ from phoenixRest.mappers.user import map_user_with_secret_fields, map_user_publi
 from phoenixRest.mappers.ticket import map_ticket_simple
 
 from phoenixRest.utils import validate, validateUuidAndQuery
+from phoenixRest.utils.ratelimit import RATE_LIMITED_MESSAGE, rate_limit
 from phoenixRest.resource import resource
 
 from phoenixRest.features.discord import DISCORD_OAUTH_REDIRECT_URI, DISCORD_CLIENT_ID, DISCORD_ENABLED, DISCORD_SCOPES
@@ -37,6 +39,7 @@ from phoenixRest.roles import ADMIN
 import re
 
 from sqlalchemy import and_, or_, extract
+from sqlalchemy.orm import joinedload
 
 from datetime import datetime, date
 
@@ -77,6 +80,8 @@ class UserInstanceResource(object):
             # Admins can get_upsert personalia
             (Allow, ADMIN(), 'get_membership_personalia'),
             (Allow, ADMIN(), 'upsert_membership_personalia'),
+            (Allow, ADMIN(), 'get_personalia'),
+            (Allow, ADMIN(), 'upsert_personalia'),
 
             # Applications?
             (Allow, ADMIN(), 'get_applications'),
@@ -86,12 +91,6 @@ class UserInstanceResource(object):
 
             # Who can remove a Discord mapping?
             (Allow, ADMIN(), 'delete_discord_mapping'),
-
-            # Who can activate users on others behalf
-            (Allow, ADMIN(), 'activate_user'),
-            
-            # Who can view if an user is activated and activate their user?
-            (Allow, ADMIN(), 'get_activation_state'),
 
         ]
         if self.request.user is not None:
@@ -125,13 +124,15 @@ class UserInstanceResource(object):
                 # Users can get and set their own personalia
                 (Allow, "%s" % self.userInstance.uuid, 'get_membership_personalia'),
                 (Allow, "%s" % self.userInstance.uuid, 'upsert_membership_personalia'),
+                (Allow, "%s" % self.userInstance.uuid, 'get_personalia'),
+                (Allow, "%s" % self.userInstance.uuid, 'upsert_personalia'),
             ]
         return acl
 
     def __init__(self, request, uuid):
         self.request = request
         log.info("uuid: %s" % uuid)
-        self.userInstance = validateUuidAndQuery(request, User, User.uuid, uuid)
+        self.userInstance = validateUuidAndQuery(request, User, User.uuid, uuid, joinedload(User.user_personalia))
 
         if self.userInstance is None:
             raise HTTPNotFound("User not found")
@@ -157,89 +158,34 @@ email_regex = re.compile("(?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?
 @view_config(context=UserInstanceResource, name='', request_method='PATCH', renderer='json', permission='user_modify')
 def modify_user(context, request):
 
+    # Personalia lives on UserPersonalia and is updated through PUT /user/{uuid}/personalia
+    personalia_fields = ['firstname', 'lastname', 'phone', 'guardian_phone', 'birthdate', 'gender']
+    if any(field in request.json_body for field in personalia_fields):
+        request.response.status = 400
+        return {
+            'error': "Personalia fields must be updated via /user/%s/personalia" % context.userInstance.uuid
+        }
+
     # Create an error list
     error = list()
 
     # Create and check variables
     user_uuid = request.json_body['uuid']
 
-    firstname = None
-    if 'firstname' in request.json_body:
-        firstname = request.json_body['firstname']
-        if type(firstname) != str:
-            error.append("invalid type for firstname (not string)")
-        if len(firstname) < 1:
-            error.append("firstname cannot be empty")
-
-    lastname = None
-    if 'lastname' in request.json_body:
-        lastname = request.json_body['lastname']
-        if type(lastname) != str:
-            error.append("invalid type for lastname (not string)")
-        if len(lastname) < 1:
-            error.append("lastname cannot be empty")
-
     email = None
     if 'email' in request.json_body:
         email = request.json_body['email']
         if type(email) != str:
             error.append("invalid type for email (not string)")
-        if email_regex.match(email) is None:
-            error.append("invalid email formatting - regex match failure") 
-        if request.db.query(User).filter(and_(
-                User.email == email.lower(), 
-                User.uuid != user_uuid
-            )).first():
-            error.append("email is already in use")
-
-    phone = None
-    if 'phone' in request.json_body:
-        phone = request.json_body['phone']
-        if type(phone) != str:
-            error.append("invalid type for phone (not string)")
-        if len(phone) < 1:
-            error.append("phone cannot be empty")
-        if request.db.query(User).filter(and_(
-                User.phone == phone, 
-                User.uuid != user_uuid
-            )).first():
-            error.append("phone number is already in use")
-
-    guardian_phone = None
-    if 'guardian_phone' in request.json_body:
-        guardian_phone = request.json_body['guardian_phone']
-        if type(guardian_phone) != str:
-            error.append("invalid type for guardian_phone (not string)")
-
-    birthdate = None
-    if 'birthdate' in request.json_body:
-        local_birthdate = request.json_body['birthdate']
-        if type(local_birthdate) != str:
-            error.append("invalid type for local_birthdate (not string)")
-        if len(local_birthdate) < 1:
-            error.append("local-birthdate cannot be empty")
-            print(local_birthdate)
         else:
-            try:
-                birthdate = date.fromisoformat(local_birthdate)
-            except:
-                error.append("failed to format birthdate to isoformat - invalid input.")
-
-            if birthdate:
-                if birthdate > date.today():
-                    error.append("invalid birthdate - cannot be in future")
-
-    gender = None
-    if 'gender' in request.json_body:
-        local_gender = request.json_body['gender']
-        if type(local_gender) != str:
-            error.append("invalid type for local_gender (not string)")
-        if(local_gender == "male"):
-            gender = Gender.male
-        elif(local_gender == "female"):
-            gender = Gender.female
-        else:
-            error.append("invalid gender (not male or female)")
+            email = email.lower()
+            if email_regex.match(email) is None:
+                error.append("invalid email formatting - regex match failure")
+            if request.db.query(User).filter(and_(
+                    User.email == email,
+                    User.uuid != user_uuid
+                )).first():
+                error.append("email is already in use")
 
     # Check if any errors occured while checking the variables and return them
     if len(error) > 0:
@@ -247,16 +193,10 @@ def modify_user(context, request):
         return {
             'error': "An error occured when attempting to update user information: %s." % ", ".join(error)
         }
-        
+
     # All checks passed, set the variables to the database and return a success message!
-    if firstname is not None: context.userInstance.firstname = firstname
-    if lastname is not None: context.userInstance.lastname = lastname
     if email is not None: context.userInstance.email = email
-    if phone is not None: context.userInstance.phone = phone
-    if guardian_phone is not None: context.userInstance.guardian_phone = guardian_phone
-    if birthdate is not None: context.userInstance.birthdate = birthdate
-    if gender is not None: context.userInstance.gender = gender
-    
+
     return {
         'info': 'User information updated successfully!',
     }
@@ -367,25 +307,6 @@ def get_store_session(context, request):
     if session is not None:
         return session
     raise HTTPNotFound("User does not have an active store session")
-
-@view_config(context=UserInstanceResource, name='activation', request_method='GET', renderer='json', permission='get_activation_state')
-def get_activation_state(context, request):
-    return {
-        "activated" :context.userInstance.activation_code is None
-    }
-
-@view_config(context=UserInstanceResource, name='activation', request_method='PATCH', renderer='json', permission='activate_user')
-def activate_user(context, request):
-    if context.userInstance.activation_code is None:
-        request.response.status = 400
-        return {
-            "error": "User is already activated"
-        }
-    
-    request.db.delete(context.userInstance.activation_code)
-    return {
-        'info': 'User activated successfully!'
-    }
 
 @view_config(context=UserInstanceResource, name='avatar', request_method='POST', renderer='json', permission='avatar_upload')
 @validate(post={'x': str, 'y': str, 'w': str, 'h': str})
@@ -622,3 +543,86 @@ def upsert_membership_personalia(context, request):
     # Flush so the timestamps are updated
     request.db.flush()
     return context.userInstance.membership_personalia
+
+
+@view_config(context=UserInstanceResource, name='personalia', request_method='GET', renderer='json', permission='get_personalia')
+def get_personalia(context, request):
+    if context.userInstance.user_personalia is None:
+        request.response.status = 404
+        return {'error': "No personalia"}
+
+    return context.userInstance.user_personalia
+
+
+@view_config(context=UserInstanceResource, name='personalia', request_method='PUT', renderer='json', permission='upsert_personalia')
+@validate(json_body={'firstname': str, 'surname': str, 'gender': str, "dateOfBirth": str, 'phone': str, 'guardianPhone': str})
+def upsert_personalia(context, request):
+    """Create or update participation details for an existing user."""
+    if rate_limit(request, 'user_personalia', expiry=60):
+        request.response.status = 429
+        return {'error': RATE_LIMITED_MESSAGE}
+
+    # Create an error list
+    error = list()
+
+    firstname = request.json_body['firstname'].strip()
+    surname = request.json_body['surname'].strip()
+    phone = request.json_body['phone'].strip()
+    guardian_phone = request.json_body['guardianPhone'].strip() or None
+
+    if len(firstname) < 1 or len(surname) < 1:
+        error.append("A name is required")
+
+    if not phone:
+        error.append("A phone number is required")
+    elif request.db.query(UserPersonalia).filter(and_(
+            UserPersonalia.phone == phone,
+            UserPersonalia.user_uuid != context.userInstance.uuid
+        )).first() is not None:
+        error.append("A user by this phone number already exists")
+
+    birthdate = None
+    if request.json_body["dateOfBirth"] == "":
+        error.append("Enter a valid birthdate")
+    else:
+        try:
+            birthdate = date.fromisoformat(request.json_body["dateOfBirth"])
+        except ValueError:
+            error.append("Invalid birthdate format")
+
+    if birthdate is not None:
+        if birthdate > date.today():
+            error.append("Invalid birthday - you cannot be born in the future!")
+        elif guardian_phone is None and calculate_age(birthdate) < 18:
+            error.append("You need to provide a guardian phone number")
+
+    if request.json_body["gender"] == "male":
+        gender = Gender.male
+    elif request.json_body["gender"] == "female":
+        gender = Gender.female
+    else:
+        error.append("Invalid gender")
+
+    if len(error) > 0:
+        request.response.status = 400
+        return {
+            "error": ",".join(error)
+        }
+
+    personalia = context.userInstance.user_personalia
+    if personalia is None:
+        personalia = UserPersonalia(
+            context.userInstance, firstname, surname, birthdate, gender, phone
+        )
+        request.db.add(personalia)
+        context.userInstance.user_personalia = personalia
+    else:
+        personalia.firstname = firstname
+        personalia.lastname = surname
+        personalia.birthdate = birthdate
+        personalia.gender = gender
+        personalia.phone = phone
+    personalia.guardian_phone = guardian_phone
+
+    request.db.flush()
+    return personalia

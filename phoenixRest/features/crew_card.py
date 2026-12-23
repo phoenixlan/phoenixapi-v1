@@ -1,4 +1,5 @@
 from PIL import Image, ImageDraw, ImageFont,  ImageColor
+from pyramid.httpexceptions import HTTPBadRequest
 import qrcode
 import json 
 import requests
@@ -24,7 +25,13 @@ logo = Image.open("assets/logo_card.png").convert("RGBA")
 crew_background = Image.open("assets/crew_background.png").convert("RGBA")
 
 def generate_badge(request, user, event):
-    name = "%s %s" % (user.firstname, user.lastname)
+    personalia = user.user_personalia
+    if personalia is None:
+        raise HTTPBadRequest(json_body={
+            'error': 'User has no personalia; cannot generate crew card'
+        })
+
+    name = "%s %s" % (personalia.firstname, personalia.lastname)
 
     candidate_mappings = request.db.query(PositionMapping).join(Position).filter(and_( \
         PositionMapping.user == user, \
@@ -59,7 +66,7 @@ def generate_badge(request, user, event):
         title = candidate_mappings[0].position.get_title()
 
     event_name = event.name
-    age = "%s år" % user.get_age()
+    age = "%s år" % personalia.get_age()
     
     if user.avatar is None:
         raise RuntimeError("Unable to generate crew card - no avatar")

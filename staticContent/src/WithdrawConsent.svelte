@@ -86,7 +86,7 @@
                 <h2>Trekk tilbake samtykke</h2>
                 <p>Du kan trekke tilbake samtykke til at vi sender deg promosjons e-post. Merk at du vil enda motta e-post med informasjon om arrangementer du er crew eller deltaker i, da det er <i>nødvendig for gjennomføring av vår del av "avtalen" vi inngår når du deltar</i> </p>
                 <p>Trykk på knappen for å fjerne ditt samtykke til å motta e-post fra oss.</p>
-                <Button color="primary" raised=true fullWidth=true form="registerForm" on:click={removeConsent}>Fjern samtykke</Button>
+                <Button color="primary" raised=true fullWidth=true on:click={removeConsent}>Fjern samtykke</Button>
                 {:catch error}
                 <b>En feil skjedde: {error}</b>
                 {/await}
