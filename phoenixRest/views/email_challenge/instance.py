@@ -34,8 +34,6 @@ class EmailChallengeInstanceResource(object):
 
     def __init__(self, request, uuid):
         self.request = request
-        if rate_limit(request, 'email_challenge_lookup', expiry=60):
-            raise HTTPTooManyRequests(json_body={'error': RATE_LIMITED_MESSAGE})
 
         self.emailChallenge = request.db.query(EmailLoginChallenge).filter(EmailLoginChallenge.uuid == uuid).first()
 
